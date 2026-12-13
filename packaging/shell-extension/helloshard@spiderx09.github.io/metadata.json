@@ -2,7 +2,7 @@
   "uuid": "helloshard@spiderx09.github.io",
   "name": "HelloShard",
   "description": "Turn HelloShard's proxy on and off from Quick Settings. Installed with the HelloShard package; HelloShard does the work.",
-  "shell-version": ["46", "47", "48", "49", "50"],
+  "shell-version": ["46", "47", "48", "49", "50", "51"],
   "url": "https://github.com/SpiderX09/HelloShard",
   "gettext-domain": "helloshard"
 }

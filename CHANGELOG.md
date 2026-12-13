@@ -6,6 +6,21 @@ for its history. The Linux application has been rebranded from SNIper to
 HelloShard; saved preferences and proxy recovery files retain their old paths
 to keep existing installations working.
 
+## 2.9.2 — 2026-12-13
+
+### Fixed
+
+- **Quick Settings toggle on GNOME 51,** as in Ubuntu 26.10. It was marked
+  as not supporting that version.
+- **A click on the toggle just as HelloShard was starting** only brought up
+  its window, without turning the proxy on.
+
+### Changed
+
+- **The toggle is now tested automatically,** on every change, in a hidden
+  GNOME Shell on Ubuntu 24.04, 26.04 and 26.10 (GNOME 46, 50 and 51), in
+  English, German and Russian.
+
 ## 2.9.1 — 2026-12-12
 
 ### Fixed

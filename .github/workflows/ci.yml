@@ -40,6 +40,42 @@ jobs:
             dbus-run-session -- xvfb-run -a python3 tests/ui_smoke.py
           HELLOSHARD_TEST_LANGUAGE=ru GSK_RENDERER=cairo \
             dbus-run-session -- xvfb-run -a python3 tests/ui_smoke.py
+  toggle:
+    name: Quick Settings toggle, Ubuntu ${{ matrix.ubuntu }}
+    runs-on: ubuntu-latest
+    container: ubuntu:${{ matrix.ubuntu }}
+    strategy:
+      fail-fast: false
+      matrix:
+        # GNOME 46, 50 and 51
+        ubuntu: ["24.04", "26.04", "26.10"]
+    env:
+      DEBIAN_FRONTEND: noninteractive
+    steps:
+      - uses: actions/checkout@v4
+      - name: Install GNOME Shell
+        run: |
+          apt-get update
+          apt-get install -y --no-install-recommends gnome-shell dbus libgl1-mesa-dri \
+            locales python3 adwaita-icon-theme gsettings-desktop-schemas
+          locale-gen en_US.UTF-8
+      - name: Build and install the package
+        run: |
+          bash packaging/build-deb.sh
+          apt-get install -y --no-install-recommends ./dist/*.deb
+      - name: Test the toggle in a hidden GNOME Shell
+        run: |
+          # GNOME Shell expects a system bus, which containers lack. Without
+          # logind's folder it uses its stand-in for logind, as there is none.
+          mkdir -p /run/dbus
+          dbus-daemon --system --fork
+          rm -rf /run/systemd/seats
+          # No GPU here: HelloShard's window draws in software, as in the
+          # interface test.
+          export GSK_RENDERER=cairo GTK_A11Y=none
+          for language in en de ru; do
+            HELLOSHARD_TEST_LANGUAGE=$language dbus-run-session -- bash tests/shell_toggle_test.sh
+          done
   flatpak:
     name: Flatpak build
     runs-on: ubuntu-24.04

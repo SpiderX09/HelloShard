@@ -82,7 +82,7 @@ The toggle is a GNOME Shell extension, off until you turn it on. After installin
 gnome-extensions enable helloshard@spiderx09.github.io
 ```
 
-It follows your desktop's language rather than HelloShard's Language setting. It works with GNOME 46 to 50, which covers Ubuntu 24.04 and 26.04. The Flatpak cannot add it, as extensions are part of the desktop rather than of an app. It is not on extensions.gnome.org, which does not accept AI-written extensions. The toggle only asks HelloShard to turn the proxy on or off; it changes nothing itself.
+It follows your desktop's language rather than HelloShard's Language setting. It works with GNOME 46 to 51, which covers Ubuntu 24.04, 26.04 and 26.10. The Flatpak cannot add it, as extensions are part of the desktop rather than of an app. It is not on extensions.gnome.org, which does not accept AI-written extensions. The toggle only asks HelloShard to turn the proxy on or off; it changes nothing itself.
 
 ### Sites that skip HelloShard
 
@@ -110,7 +110,7 @@ Names that only your computer or network knows use your system's DNS instead: an
 - **It will not beat every filter.** It helps against filters that read the site name from the first packets. It does not help when a site's IP address is blocked, or when the filter reassembles the whole handshake. **Find what works** tells you which of these you are facing.
 - **Only apps that use the GNOME proxy settings are covered.** Some apps ignore them or have their own.
 - **HTTP/3 traffic does not pass through it.**
-- **Only Ubuntu 24.04 and 26.04 with GNOME are tested.** Avoid it where an administrator manages your proxy settings.
+- **Only Ubuntu 24.04 and 26.04 with GNOME are tested.** On Ubuntu 26.10, only the Quick Settings toggle is. Avoid it where an administrator manages your proxy settings.
 
 Rules about getting around network filters differ by place and by network. Check the ones that apply to you.
 
@@ -189,7 +189,7 @@ Its settings are in `~/.var/app/io.github.SpiderX09.HelloShard/config/sniper/`, 
 | `packaging/flathub/` | Turns that manifest into the form Flathub's linter checks in CI. HelloShard is not on Flathub. |
 | `packaging/translations.py` | Keeping the translation files up to date |
 | `packaging/apt/` | The apt repository: builder, signing key, sources file |
-| `tests/` | Automated tests; `flatpak_test.sh` checks the installed Flatpak from outside its sandbox |
+| `tests/` | Automated tests; `flatpak_test.sh` checks the installed Flatpak from outside its sandbox, and `shell_toggle_test.sh` clicks the Quick Settings toggle in a hidden GNOME Shell |
 
 ## Translations
 
@@ -214,7 +214,7 @@ When you change interface text in the code, run `python3 packaging/translations.
 ## Making a release
 
 1. Set the new version in `src/helloshard/__init__.py`, `packaging/debian/control`, the README's install steps, `CHANGELOG.md` and the releases in `packaging/io.github.SpiderX09.HelloShard.metainfo.xml`.
-2. Once the change is on `main` and its tests pass, push a tag: `git tag v2.9.1 && git push origin v2.9.1`.
+2. Once the change is on `main` and its tests pass, push a tag: `git tag v2.9.2 && git push origin v2.9.2`.
 
 GitHub then tests it, builds the package and the Flatpak, publishes the release and updates the apt repository. The repository lives in a release named `apt`, a prerelease that is never marked latest, because networks that block GitHub Pages usually still allow GitHub release downloads. A copy also goes to GitHub Pages for 2.2.0, which pointed there. The repository is signed with the key in the `APT_SIGNING_KEY` secret. Its public half is `packaging/apt/helloshard-archive-keyring.asc`, which the package installs, and the release fails if the two do not match.
 
