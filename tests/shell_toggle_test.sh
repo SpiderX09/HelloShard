@@ -62,6 +62,11 @@ SHELL_PID=$!
 
 fail() {
     echo "FAILED: $*" >&2
+    echo "--- HelloShard:" >&2
+    gdbus call --session --dest $APP --object-path /io/github/SpiderX09/HelloShard \
+        --method org.gtk.Actions.Describe proxy >&2 || true
+    ps -eo pid,etime,args | grep -E "[h]elloshard" >&2 || true
+    gsettings list-recursively org.gnome.system.proxy | grep -E "mode|http\.|https\." >&2 || true
     echo "--- GNOME Shell's log:" >&2
     tail -60 "$T/shell.log" >&2 || true
     exit 1
