@@ -36,7 +36,7 @@ LANG=$(locale -a | grep -iE '^[a-z]{2}_[A-Z]{2}\.utf-?8$' | head -1)
 [ -n "$LANG" ] || { echo "needs a UTF-8 locale such as en_US.UTF-8 (locale-gen)" >&2; exit 2; }
 export XDG_RUNTIME_DIR=$T/run XDG_CONFIG_HOME=$T/config XDG_DATA_HOME=$T/data \
     XDG_CACHE_HOME=$T/cache XDG_STATE_HOME=$T/state GSETTINGS_BACKEND=keyfile \
-    LANGUAGE LANG
+    XDG_CURRENT_DESKTOP=GNOME XDG_SESSION_TYPE=wayland LANGUAGE LANG
 unset DISPLAY WAYLAND_DISPLAY
 mkdir -p "$XDG_RUNTIME_DIR" "$XDG_CONFIG_HOME/sniper" "$XDG_DATA_HOME" "$XDG_CACHE_HOME" \
     "$XDG_STATE_HOME"
