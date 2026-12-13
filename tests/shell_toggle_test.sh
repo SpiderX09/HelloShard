@@ -55,6 +55,27 @@ if [ -n "${HELLOSHARD_TEST_EXTENSION:-}" ]; then
 fi
 gsettings set org.gnome.shell enabled-extensions "['$UUID']"
 
+# The toggle starts "helloshard" from PATH. This one is the installed
+# HelloShard, which also copies its activity log to a file, for failures.
+mkdir -p "$T/bin"
+cat > "$T/bin/helloshard" <<END_OF_LAUNCHER
+#!/usr/bin/python3
+import sys
+sys.path.insert(0, "/usr/lib/helloshard-linux/src")
+import helloshard.ui as ui
+from helloshard import app
+
+add = ui.Window._add_entries
+def copy(self, entries):
+    with open("$T/activity.log", "a") as log:
+        log.writelines(f"{level} {text}\n" for level, text in entries)
+    add(self, entries)
+ui.Window._add_entries = copy
+sys.exit(app.main())
+END_OF_LAUNCHER
+chmod +x "$T/bin/helloshard"
+export PATH=$T/bin:$PATH
+
 gnome-shell --version
 gnome-shell --headless --no-x11 --wayland-display=helloshard-test \
     --virtual-monitor 1280x800 --unsafe-mode > "$T/shell.log" 2>&1 &
@@ -67,6 +88,8 @@ fail() {
         --method org.gtk.Actions.Describe proxy >&2 || true
     ps -eo pid,etime,args | grep -E "[h]elloshard" >&2 || true
     gsettings list-recursively org.gnome.system.proxy | grep -E "mode|http\.|https\." >&2 || true
+    echo "--- HelloShard's activity:" >&2
+    cat "$T/activity.log" >&2 2> /dev/null || true
     echo "--- GNOME Shell's log:" >&2
     tail -60 "$T/shell.log" >&2 || true
     exit 1
