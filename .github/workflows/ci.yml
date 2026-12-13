@@ -65,6 +65,9 @@ jobs:
           apt-get install -y --no-install-recommends ./dist/*.deb
       - name: Test the toggle in a hidden GNOME Shell
         run: |
+          # GNOME Shell expects a system bus, which containers lack.
+          mkdir -p /run/dbus
+          dbus-daemon --system --fork
           for language in en de ru; do
             HELLOSHARD_TEST_LANGUAGE=$language dbus-run-session -- bash tests/shell_toggle_test.sh
           done
