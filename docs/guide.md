@@ -110,7 +110,7 @@ Names that only your computer or network knows use your system's DNS instead: an
 - **It will not beat every filter.** It helps against filters that read the site name from the first packets. It does not help when a site's IP address is blocked, or when the filter reassembles the whole handshake. **Find what works** tells you which of these you are facing.
 - **Only apps that use the GNOME proxy settings are covered.** Some apps ignore them or have their own.
 - **HTTP/3 traffic does not pass through it.**
-- **Only Ubuntu 24.04 and 26.04 with GNOME are tested.** Avoid it where an administrator manages your proxy settings.
+- **Only Ubuntu 24.04 and 26.04 with GNOME are tested.** On Ubuntu 26.10, only the Quick Settings toggle is. Avoid it where an administrator manages your proxy settings.
 
 Rules about getting around network filters differ by place and by network. Check the ones that apply to you.
 

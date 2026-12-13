@@ -16,7 +16,7 @@ def test_metadata_matches_the_folder_and_the_translations():
     metadata = json.loads((FOLDER / "metadata.json").read_text())
     assert metadata["uuid"] == shellext.UUID == FOLDER.name
     assert metadata["gettext-domain"] == "helloshard"
-    assert "46" in metadata["shell-version"] and "50" in metadata["shell-version"]
+    assert {"46", "50", "51"} <= set(metadata["shell-version"])
 
 
 def test_every_text_in_the_extension_is_collected_for_translation():
