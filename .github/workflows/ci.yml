@@ -65,9 +65,11 @@ jobs:
           apt-get install -y --no-install-recommends ./dist/*.deb
       - name: Test the toggle in a hidden GNOME Shell
         run: |
-          # GNOME Shell expects a system bus, which containers lack.
+          # GNOME Shell expects a system bus, which containers lack. Without
+          # logind's folder it uses its stand-in for logind, as there is none.
           mkdir -p /run/dbus
           dbus-daemon --system --fork
+          rm -rf /run/systemd/seats
           for language in en de ru; do
             HELLOSHARD_TEST_LANGUAGE=$language dbus-run-session -- bash tests/shell_toggle_test.sh
           done
