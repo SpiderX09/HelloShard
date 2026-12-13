@@ -63,7 +63,7 @@ SHELL_PID=$!
 fail() {
     echo "FAILED: $*" >&2
     echo "--- GNOME Shell's log:" >&2
-    grep -iE "helloshard|JS ERROR|error" "$T/shell.log" | tail -40 >&2 || true
+    tail -60 "$T/shell.log" >&2 || true
     exit 1
 }
 
