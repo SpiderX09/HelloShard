@@ -70,6 +70,9 @@ jobs:
           mkdir -p /run/dbus
           dbus-daemon --system --fork
           rm -rf /run/systemd/seats
+          # No GPU here: HelloShard's window draws in software, as in the
+          # interface test.
+          export GSK_RENDERER=cairo GTK_A11Y=none
           for language in en de ru; do
             HELLOSHARD_TEST_LANGUAGE=$language dbus-run-session -- bash tests/shell_toggle_test.sh
           done
