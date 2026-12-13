@@ -24,7 +24,6 @@ const ProxyToggle = GObject.registerClass({
     _init(icon) {
         super._init({title: 'HelloShard', gicon: icon, toggleMode: false});
         this._on = false;
-        this._running = false;
 
         this.menu.setHeader(icon, 'HelloShard');
         const open = new PopupMenu.PopupMenuItem(_('Open HelloShard'));
@@ -46,7 +45,6 @@ const ProxyToggle = GObject.registerClass({
     }
 
     _appeared() {
-        this._running = true;
         Gio.DBus.session.call(APP_ID, APP_PATH, ACTIONS, 'Describe',
             new GLib.Variant('(s)', [ACTION]), new GLib.VariantType('((bgav))'),
             Gio.DBusCallFlags.NONE, -1, null, (conn, result) => {
@@ -55,14 +53,12 @@ const ProxyToggle = GObject.registerClass({
                     this._show(state.length > 0 && state[0].unpack());
                 } catch (e) {
                     // A HelloShard older than 2.9 has no such action.
-                    this._running = false;
                     this._show(false);
                 }
             });
     }
 
     _vanished() {
-        this._running = false;
         this._show(false);
     }
 
@@ -75,17 +71,19 @@ const ProxyToggle = GObject.registerClass({
 
     _toggle() {
         this.checked = this._on;    // until HelloShard reports the change
-        if (!this._running) {
-            this._startApp();
-            return;
-        }
+        // Ask HelloShard even when it seems not to run: it may have just
+        // started. Only if nothing answers, start it.
         Gio.DBus.session.call(APP_ID, APP_PATH, ACTIONS, 'SetState',
             new GLib.Variant('(sva{sv})', [ACTION, new GLib.Variant('b', !this._on), {}]),
-            null, Gio.DBusCallFlags.NONE, -1, null, (conn, result) => {
+            null, Gio.DBusCallFlags.NO_AUTO_START, -1, null, (conn, result) => {
                 try {
                     conn.call_finish(result);
                 } catch (e) {
-                    logError(e, 'HelloShard');
+                    if (e.matches(Gio.DBusError, Gio.DBusError.SERVICE_UNKNOWN) ||
+                        e.matches(Gio.DBusError, Gio.DBusError.NAME_HAS_NO_OWNER))
+                        this._startApp();
+                    else
+                        logError(e, 'HelloShard');
                 }
             });
     }
