@@ -182,9 +182,15 @@ echo "with the window open, the toggle turns the proxy on and off"
 shell_js "Main.extensionManager.disableExtension('$UUID'); 'disabled'" > /dev/null
 until_true "the toggle going away" 10 \
     js_true "$TOGGLE === undefined"
-gdbus call --session --dest $APP --object-path /io/github/SpiderX09/HelloShard \
-    --method org.gtk.Actions.Activate quit '[]' '{}' > /dev/null
-until_true "HelloShard quitting" 30 stopped
+# HelloShard ignores Quit while it is still turning the proxy off; a user
+# would press it again, and so does this.
+quit_app() {
+    gdbus call --session --dest $APP --object-path /io/github/SpiderX09/HelloShard \
+        --method org.gtk.Actions.Activate quit '[]' '{}' > /dev/null 2>&1 || true
+    sleep 1
+    stopped
+}
+until_true "HelloShard quitting" 30 quit_app
 if grep -q "JS ERROR" "$T/shell.log"; then
     fail "GNOME Shell logged JavaScript errors"
 fi
