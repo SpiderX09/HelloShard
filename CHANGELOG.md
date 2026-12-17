@@ -6,6 +6,18 @@ for its history. The Linux application has been rebranded from SNIper to
 HelloShard; saved preferences and proxy recovery files retain their old paths
 to keep existing installations working.
 
+## 2.9.3 — 2026-12-17
+
+### Fixed
+
+- **Discord's QR code login loaded forever in Firefox while HelloShard was
+  on.** HelloShard switched GNOME to its manual proxy mode but set only the
+  HTTP and HTTPS proxy. A SOCKS proxy left in GNOME's settings by another
+  program became live too, and Firefox sends WebSockets such as Discord's
+  QR login there; with that program gone, they failed. HelloShard now empties
+  the SOCKS and FTP proxy while on, and puts them back when turned off.
+  WebSockets now go through HelloShard, like the rest of the page.
+
 ## 2.9.2 — 2026-12-13
 
 ### Fixed

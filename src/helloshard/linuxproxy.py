@@ -63,10 +63,25 @@ _TOUCH = (
     (f"{_ROOT}.http", "port"),
     (f"{_ROOT}.https", "host"),
     (f"{_ROOT}.https", "port"),
+    # Manual mode makes these live as well, and HelloShard serves neither, so
+    # it empties them while on. Left as they were, they could send apps to a
+    # proxy another program set and no longer runs: Firefox, for one, sends
+    # WebSockets (wss://) to the SOCKS proxy.
+    (f"{_ROOT}.ftp", "host"),
+    (f"{_ROOT}.ftp", "port"),
+    (f"{_ROOT}.socks", "host"),
+    (f"{_ROOT}.socks", "port"),
     # Last, so it is set first: the exceptions are in place before the mode.
     (_ROOT, "ignore-hosts"),
 )
 _IGNORE = f"{_ROOT}|ignore-hosts"
+# Keys that recovery files written by older versions do not have: such a
+# version left them alone, so there is nothing of theirs to put back.
+_ADDED_LATER = frozenset((
+    _IGNORE,                                                  # 2.7
+    f"{_ROOT}.ftp|host", f"{_ROOT}.ftp|port",                 # 2.9.3
+    f"{_ROOT}.socks|host", f"{_ROOT}.socks|port",
+))
 
 
 def _parse_list(text):
@@ -220,8 +235,8 @@ def _restore_locked():
     changed = False
     for schema, key in _TOUCH:
         ident = f"{schema}|{key}"
-        if ident == _IGNORE and ident not in original and ident not in applied:
-            continue      # recorded by a version before 2.7, which left it alone
+        if ident in _ADDED_LATER and ident not in original and ident not in applied:
+            continue      # recorded by an older version, which left it alone
         if ident not in original or ident not in applied:
             raise RuntimeError("HelloShard's GNOME proxy recovery file is incomplete; settings were left untouched.")
         live = _get(schema, key)
@@ -234,8 +249,9 @@ def _restore_locked():
 
 
 def proxy_enable(addr, skip=()):
-    """Apply a GNOME manual HTTP proxy after durably recording its baseline.
-    `skip` are the exceptions to add to GNOME's own."""
+    """Apply a GNOME manual HTTP proxy after durably recording its baseline,
+    with no FTP or SOCKS proxy. `skip` are the exceptions to add to GNOME's
+    own."""
     _ensure_gnome()
     with _state_lock():
         if _read_baseline() is not None:
@@ -251,6 +267,10 @@ def proxy_enable(addr, skip=()):
             f"{_ROOT}.http|port": str(int(port_text)),
             f"{_ROOT}.https|host": repr(host),
             f"{_ROOT}.https|port": str(int(port_text)),
+            f"{_ROOT}.ftp|host": "''",
+            f"{_ROOT}.ftp|port": "0",
+            f"{_ROOT}.socks|host": "''",
+            f"{_ROOT}.socks|port": "0",
         }
         try:
             original = {f"{schema}|{key}": _get(schema, key) for schema, key in _TOUCH}

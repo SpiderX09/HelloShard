@@ -1,6 +1,7 @@
 """Regression tests for bugs fixed in 1.2.1+linux15."""
 from __future__ import annotations
 
+import json
 import queue
 import socket
 import threading
@@ -295,6 +296,57 @@ def test_a_leftover_of_our_own_is_never_restored(tmp_path, monkeypatch):
     linuxproxy.proxy_enable("127.0.0.1:8881")
     linuxproxy.proxy_restore()
     assert values[f"{root}|mode"] == "'none'"
+
+
+def test_another_programs_socks_and_ftp_proxy_are_off_while_on(tmp_path, monkeypatch):
+    # Left by a program that no longer runs. In manual mode Firefox sends
+    # wss:// to the SOCKS proxy, so Discord's QR login hung (2.9.2).
+    root = "org.gnome.system.proxy"
+    left = {f"{root}.{kind}|{key}": value for kind in ("socks", "ftp")
+            for key, value in (("host", "'127.0.0.1'"), ("port", "10808"))}
+    values, order = _fake_gsettings(tmp_path, monkeypatch,
+                                    **{f"{root}|mode": "'none'"}, **left)
+    linuxproxy.proxy_enable("127.0.0.1:8881")
+    for kind in ("socks", "ftp"):
+        assert values[f"{root}.{kind}|host"] == "''"
+        assert values[f"{root}.{kind}|port"] == "0"
+    assert order[-1] == "mode"     # never manual with the old SOCKS proxy
+    assert linuxproxy.proxy_restore() == "restored"
+    assert {ident: values[ident] for ident in left} == left
+    assert values[f"{root}|mode"] == "'none'"
+
+
+def test_a_socks_proxy_set_while_on_is_left_in_place(tmp_path, monkeypatch):
+    root = "org.gnome.system.proxy"
+    values, _order = _fake_gsettings(tmp_path, monkeypatch, **{f"{root}|mode": "'none'"})
+    linuxproxy.proxy_enable("127.0.0.1:8881")
+    values[f"{root}.socks|host"] = "'proxy.example'"
+    values[f"{root}.socks|port"] = "1080"
+    linuxproxy.proxy_restore()
+    assert values[f"{root}.socks|host"] == "'proxy.example'"
+    assert values[f"{root}.socks|port"] == "1080"
+
+
+def test_a_recovery_file_from_2_9_2_still_restores(tmp_path, monkeypatch):
+    # Written before HelloShard emptied the SOCKS and FTP proxy, then a crash
+    # and an update: the login task must still put everything else back.
+    root = "org.gnome.system.proxy"
+    values, _order = _fake_gsettings(tmp_path, monkeypatch, **{
+        f"{root}|mode": "'none'", f"{root}.socks|host": "'127.0.0.1'",
+        f"{root}.socks|port": "10808"})
+    linuxproxy.proxy_enable("127.0.0.1:8881")
+    path = tmp_path / "proxy-restore.json"
+    data = json.loads(path.read_text())
+    for side in ("original", "applied"):
+        for kind in ("socks", "ftp"):
+            for key in ("host", "port"):
+                del data[side][f"{root}.{kind}|{key}"]
+    path.write_text(json.dumps(data))
+    values[f"{root}.socks|host"], values[f"{root}.socks|port"] = "'127.0.0.1'", "10808"
+    assert linuxproxy.recover_orphaned_proxy() == "restored"
+    assert values[f"{root}|mode"] == "'none'"
+    assert values[f"{root}.socks|port"] == "10808"
+    assert not path.exists()
 
 
 def test_login_recovery_leaves_a_running_app_alone(monkeypatch):
