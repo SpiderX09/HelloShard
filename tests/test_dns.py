@@ -6,10 +6,12 @@ helloshard.dns functions. Any mismatch means logic drifted during the move.
 """
 from __future__ import annotations
 
+import io
 import json
 import os
 
 import helloshard.dns as dns
+from helloshard import doh
 
 _GOLDEN = json.load(open(
     os.path.join(os.path.dirname(__file__), "_golden.json"), encoding="ascii"))
@@ -97,6 +99,20 @@ def test_skip_name():
 def test_parse_http_response():
     for case in _GOLDEN["parse_http_response"]:
         raw = bytes.fromhex(case["raw_hex"])
-        status, body = dns._parse_http_response(raw)
+
+        class Response:
+            def makefile(self, mode):
+                return io.BytesIO(raw)
+
+        status, body, _ = doh._read_response(Response())
         assert status == case["status"], case
         assert body.hex() == case["body_hex"], case
+
+
+def test_doh_rejects_another_question_with_the_same_id_and_type():
+    case = next(c for c in _GOLDEN["parse_dns_response"] if c.get("name") == "valid_A")
+    reply = bytes.fromhex(case["buf_hex"])
+    question = reply[12:dns._skip_name(reply, 12) + 4]
+    assert dns._parse_dns_response(reply, case["tid"], 1, question.upper())[0] == dns._DNS_OK
+    wrong = dns._build_dns_query("different.test", case["tid"])[12:]
+    assert dns._parse_dns_response(reply, case["tid"], 1, wrong)[0] == dns._DNS_TRANSPORT_FAIL

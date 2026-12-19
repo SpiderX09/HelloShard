@@ -6,6 +6,12 @@ for its history. The Linux application has been rebranded from SNIper to
 HelloShard; saved preferences and proxy recovery files retain their old paths
 to keep existing installations working.
 
+## 2.9.4 — 2026-12-19
+
+### Performance
+
+- Pages that use several new hostnames can start loading sooner. HelloShard reuses a verified DNS-over-HTTPS connection to the same resolver profile for up to ten seconds, saving repeated TLS handshakes.
+
 ## 2.9.3 — 2026-12-17
 
 ### Fixed

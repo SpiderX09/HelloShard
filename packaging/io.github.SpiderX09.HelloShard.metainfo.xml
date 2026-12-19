@@ -93,6 +93,9 @@
     <control>touch</control>
   </supports>
   <releases>
+    <release version="2.9.4" date="2026-12-19">
+      <description><p>Pages can start loading sooner when several hostnames need secure DNS lookups. HelloShard briefly reuses the encrypted connection to your resolver.</p></description>
+    </release>
     <release version="2.9.3" date="2026-12-17">
       <description>
         <p>Discord's QR code login, and other sites' WebSockets, work in Firefox while HelloShard is on, even when another program has left a SOCKS proxy in GNOME's settings.</p>
