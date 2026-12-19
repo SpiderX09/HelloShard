@@ -93,6 +93,11 @@
     <control>touch</control>
   </supports>
   <releases>
+    <release version="2.10.0" date="2026-12-19">
+      <description>
+        <p>If a connection stalls or fails, HelloShard can try another address for the same site, including IPv6.</p>
+      </description>
+    </release>
     <release version="2.9.4" date="2026-12-19">
       <description><p>Pages can start loading sooner when several hostnames need secure DNS lookups. HelloShard briefly reuses the encrypted connection to your resolver.</p></description>
     </release>

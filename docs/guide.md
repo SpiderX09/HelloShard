@@ -57,7 +57,7 @@ A slow site can make Automatic move on when it did not need to. That costs a mom
 
 Press **Site Still Blocked?** on Home, or **Find what works** in Settings, and enter the blocked site. HelloShard connects to the site once with each method, the way your browser would, and counts a method as working only when the real site answers with a valid certificate. It then says which is fastest. With Automatic, HelloShard remembers that method for the site; with any other method, it offers to switch to it.
 
-It also tries the site the way your browser would without HelloShard, using your network's own DNS (**Without HelloShard**), and with HelloShard's secure DNS but no splitting (**Secure DNS only**). So it can tell you when the site is not blocked at all, when only your network's DNS blocks it (secure DNS alone is then enough), when its address is blocked (no method can help), or when the network answers in the site's place. The test uses your DNS settings and sends nothing anywhere else.
+It also tries the site the way your browser would without HelloShard, using your network's own DNS (**Without HelloShard**), and with HelloShard's secure DNS but no splitting (**Secure DNS only**). So it can tell you when the site is not blocked at all, when only your network's DNS blocks it (secure DNS alone is then enough), when the tested address is unreachable, or when the network answers in the site's place. The test uses your DNS settings and sends nothing anywhere else.
 
 ### Apps that ignore the proxy
 
@@ -100,6 +100,8 @@ With secure DNS on, HelloShard tries its built-in DNS-over-HTTPS servers in turn
 
 HelloShard caches DNS answers and shares simultaneous lookups for the same name. When several new names need resolving, it can reuse one encrypted connection to the same resolver and profile for up to ten seconds from connection setup. This saves repeated handshakes. The resolver can associate queries sent over that connection. Turning the proxy off closes the idle connection.
 
+When a site has several addresses, HelloShard tries IPv4 first. If the connection fails or takes more than 250 milliseconds, it can try another address, including IPv6 when available. These attempts share a ten-second connection timeout. Only the first successful connection receives the browser’s data. Once a site responds, HelloShard passes its response back to the browser, including any access restrictions.
+
 Your network can still see the IP addresses you connect to.
 
 A **custom resolver** is used on its own. If it fails, the lookup fails rather than fall back to another service. Finding the resolver itself uses your system's DNS.
@@ -109,7 +111,7 @@ Names that only your computer or network knows use your system's DNS instead: an
 ## Limits
 
 - **It is not a VPN.** It does not hide your IP address or add encryption.
-- **It will not beat every filter.** It helps against filters that read the site name from the first packets. It does not help when a site's IP address is blocked, or when the filter reassembles the whole handshake. **Find what works** tells you which of these you are facing.
+- **It will not beat every filter.** It helps against filters that read the site name from the first packets. Splitting cannot help if all available addresses are blocked or the filter reassembles the whole handshake. **Find what works** tells you which of these you are facing.
 - **Only apps that use the GNOME proxy settings are covered.** Some apps ignore them or have their own.
 - **HTTP/3 traffic does not pass through it.**
 - **Only Ubuntu 24.04 and 26.04 with GNOME are tested.** On Ubuntu 26.10, only the Quick Settings toggle is. Avoid it where an administrator manages your proxy settings.
@@ -217,7 +219,7 @@ When you change interface text in the code, run `python3 packaging/translations.
 ## Making a release
 
 1. Set the new version in `src/helloshard/__init__.py`, `packaging/debian/control`, the README's install steps, `CHANGELOG.md` and the releases in `packaging/io.github.SpiderX09.HelloShard.metainfo.xml`.
-2. Once the change is on `main` and its tests pass, push a tag: `git tag v2.9.4 && git push origin v2.9.4`.
+2. Once the change is on `main` and its tests pass, push a tag: `git tag v2.10.0 && git push origin v2.10.0`.
 
 GitHub then tests it, builds the package and the Flatpak, publishes the release and updates the apt repository. The repository lives in a release named `apt`, a prerelease that is never marked latest, because networks that block GitHub Pages usually still allow GitHub release downloads. A copy also goes to GitHub Pages for 2.2.0, which pointed there. The repository is signed with the key in the `APT_SIGNING_KEY` secret. Its public half is `packaging/apt/helloshard-archive-keyring.asc`, which the package installs, and the release fails if the two do not match.
 
