@@ -7,17 +7,20 @@ connecting HelloShard to itself.
 """
 from __future__ import annotations
 
+import errno
 import ipaddress
+import os
 import select
 import socket
 import threading
 import time
+from concurrent.futures import Future
 
 from helloshard.config import (
     BUFFER, CLIENT_HELLO_TIMEOUT, CONNECT_TIMEOUT, HALF_CLOSE_TIMEOUT,
     REPLY_WAIT, REQUEST_HEADER_TIMEOUT, _HOP_BY_HOP,
 )
-from helloshard.dns import resolve_doh
+from helloshard import dns
 from helloshard.shaping import AUTO, METHODS, PIECES, USES_PIECE_SIZE, send_hello
 
 _POLL_SECONDS = 15.0
@@ -49,22 +52,121 @@ def _enable_keepalive(sock):
         return
 
 
-def connect_remote(host, port, use_doh, log_q, doh_url=None, fallback=False):
-    ip = resolve_doh(host, use_doh, log_q, custom_doh_url=doh_url,
-                     allow_fallback=fallback)
-    family = socket.AF_INET6 if ":" in ip else socket.AF_INET
-    sock = socket.socket(family, socket.SOCK_STREAM)
+_CONNECT_DELAY = 0.25
+_MAX_PENDING_CONNECTS = 3
+_lookup_slots = threading.BoundedSemaphore(8)
+
+
+def _start_ipv6(host, url, log_q, deadline):
+    # Never hold up a successful TCP handshake while waiting for secure DNS.
+    if not _lookup_slots.acquire(False):
+        return None
+    result = Future()
+
+    def lookup():
+        try:
+            result.set_result(dns.ipv6_targets(host, url, log_q, deadline))
+        except Exception as exc:
+            result.set_exception(exc)
+        finally:
+            _lookup_slots.release()
+
     try:
-        sock.settimeout(CONNECT_TIMEOUT)
-        sock.setsockopt(socket.IPPROTO_TCP, socket.TCP_NODELAY, 1)
-        sock.connect((ip, port))
-        _enable_keepalive(sock)
-        sock.settimeout(None)
-    except Exception:
-        try: sock.close()
-        except OSError: pass
-        raise
-    return sock
+        threading.Thread(target=lookup, daemon=True).start()
+    except RuntimeError:
+        _lookup_slots.release()
+        return None
+    return result
+
+
+def connect_remote(host, port, use_doh, log_q, doh_url=None, fallback=False):
+    """Stagger TCP attempts within one deadline. Only the winner carries data."""
+    ips, need_v6 = dns.connection_targets(host, use_doh, log_q, doh_url, fallback)
+    deadline = time.monotonic() + CONNECT_TIMEOUT
+    if not ips and need_v6:
+        # No IPv4 route. IPv6 is required even if all optional workers are busy.
+        ips = dns.ipv6_targets(host, doh_url, log_q, deadline)
+        need_v6 = False
+    v4 = [ip for ip in ips if ":" not in ip]
+    v6 = [ip for ip in ips if ":" in ip]
+    # Preserve IPv4 preference, but give the other family the next attempt.
+    pending = v4[:1] + v6[:1] + v4[1:] + v6[1:]
+    next_try = None
+    lookup = None
+    active = {}
+    poller = select.poll()
+    error = OSError(f"No reachable address for {host}")
+    try:
+        while time.monotonic() < deadline:
+            now = time.monotonic()
+            if need_v6 and next_try is not None and now >= next_try:
+                if dns.ipv6_available():
+                    if active or pending:
+                        lookup = _start_ipv6(host, doh_url, log_q, deadline)
+                    else:
+                        pending.extend(dns.ipv6_targets(host, doh_url, log_q, deadline))
+                        if time.monotonic() >= deadline:
+                            break
+                need_v6 = False
+            if lookup and (lookup.done() or not (active or pending)):
+                try:
+                    pending[:0] = lookup.result(timeout=max(0, deadline - now))
+                except Exception as exc:
+                    log_q.put(("DEBUG", f"IPv6 lookup failed for {host}: {type(exc).__name__}"))
+                lookup = None
+
+            if pending and (not active or now >= next_try):
+                # Keep the first attempt alive on high-latency networks and
+                # rotate older backups to bound descriptors per client.
+                if len(active) >= _MAX_PENDING_CONNECTS:
+                    fd = list(active)[1]
+                    poller.unregister(fd)
+                    active.pop(fd).close()
+                ip = pending.pop(0)
+                family = socket.AF_INET6 if ":" in ip else socket.AF_INET
+                try:
+                    sock = socket.socket(family, socket.SOCK_STREAM)
+                except OSError as exc:
+                    error = exc
+                    next_try = now
+                    continue
+                try:
+                    sock.setblocking(False)
+                    sock.setsockopt(socket.IPPROTO_TCP, socket.TCP_NODELAY, 1)
+                    code = sock.connect_ex((ip, port))
+                    if code not in (0, errno.EINPROGRESS):
+                        raise OSError(code, os.strerror(code))
+                    poller.register(sock, select.POLLOUT)
+                    active[sock.fileno()] = sock
+                    next_try = now + _CONNECT_DELAY
+                except OSError as exc:
+                    error = exc
+                    sock.close()
+                    next_try = now
+                    continue
+
+            if not active and not lookup:
+                raise error
+            wake = deadline
+            if pending or need_v6:
+                wake = min(wake, next_try)
+            if lookup:
+                wake = min(wake, now + 0.025)
+            for fd, _events in poller.poll(max(0, wake - time.monotonic()) * 1000):
+                sock = active[fd]
+                code = sock.getsockopt(socket.SOL_SOCKET, socket.SO_ERROR)
+                if not code:
+                    sock.setblocking(True)
+                    _enable_keepalive(sock)
+                    return active.pop(fd)
+                error = OSError(code, os.strerror(code))
+                poller.unregister(fd)
+                active.pop(fd).close()
+                next_try = time.monotonic()
+        raise TimeoutError(f"Connection to {host} timed out")
+    finally:
+        for sock in active.values():
+            sock.close()
 
 
 def send_fragmented(sock, data, frag):

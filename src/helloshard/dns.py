@@ -43,7 +43,7 @@ def _is_ip(h):
 # never ships an old version number here.
 _DOH_USER_AGENT = "Mozilla/5.0 HelloShard/" + __version__
 
-_dns_cache: "OrderedDict[str, tuple[str, float]]" = OrderedDict()
+_dns_cache: "OrderedDict[object, tuple[str | tuple[str, ...], float]]" = OrderedDict()
 _dns_lock = threading.Lock()
 
 
@@ -106,6 +106,8 @@ def clear_caches():
     since the network may have changed since the last one."""
     global _doh_failures
     close_idle()
+    with _family_lock:
+        _family_state.clear()
     with _dns_lock:
         _dns_cache.clear()
         _dns_neg_cache.clear()
@@ -374,7 +376,7 @@ def _negative_ttl(buf, off, nscount):
     return _NEG_TTL_DEFAULT
 
 
-def _parse_dns_response(buf, expected_tid, want_type=_DNS_TYPE_A, question=None):
+def _parse_dns_response(buf, expected_tid, want_type=_DNS_TYPE_A, question=None, collect=False):
     """Classify a DNS response. Returns an (outcome, data) tuple:
 
       (_DNS_OK, (ip, ttl))          — first record of want_type found
@@ -412,25 +414,39 @@ def _parse_dns_response(buf, expected_tid, want_type=_DNS_TYPE_A, question=None)
     if question_type != want_type or question_class != 1:
         return fail
     off += 4
-    # Walk answers — skip CNAMEs and unrelated types, return first match.
+    # Walk answers, skipping CNAMEs and unrelated types. Secure DNS can
+    # collect alternatives for TCP recovery. Other callers take one match.
     # (Walked even for NXDOMAIN, which may carry CNAME answers, so that
     # `off` lands on the authority section for the SOA scan below.)
+    addresses = []
     for _i in range(an):
         if off >= len(buf):
             return fail
+        owner_start = off
         off = _skip_name(buf, off)
+        owner = buf[owner_start:off]
         if off + 10 > len(buf):
             return fail
         rtype, _rclass, ttl, rdlen = struct.unpack(">HHIH", buf[off:off + 10])
         off += 10
         if off + rdlen > len(buf):
             return fail
-        if not nxdomain and rtype == want_type:
-            if want_type == _DNS_TYPE_A and rdlen == 4:
-                return _DNS_OK, (".".join(str(b) for b in buf[off:off + 4]), int(ttl))
-            if want_type == _DNS_TYPE_AAAA and rdlen == 16:
-                return _DNS_OK, (socket.inet_ntop(socket.AF_INET6, buf[off:off + 16]), int(ttl))
+        if not nxdomain and rtype == want_type and _rclass == 1:
+            family = socket.AF_INET if want_type == _DNS_TYPE_A else socket.AF_INET6
+            if rdlen == (4 if family == socket.AF_INET else 16):
+                ip = socket.inet_ntop(family, buf[off:off + rdlen])
+                if not collect:
+                    return _DNS_OK, (ip, int(ttl))
+                # Only combine records with the same wire owner. Distinct
+                # compression encodings conservatively yield fewer candidates.
+                if not addresses:
+                    first_owner, lifetime = owner, ttl
+                if owner == first_owner and len(addresses) < 16 and ip not in addresses:
+                    addresses.append(ip)
+                    lifetime = min(lifetime, ttl)
         off += rdlen
+    if addresses:
+        return _DNS_OK, (tuple(addresses), lifetime)
     if nxdomain:
         return _DNS_NXDOMAIN, _negative_ttl(buf, off, ns)
     if flags & 0x0200:               # TC: answers truncated — not trustworthy
@@ -577,7 +593,7 @@ def validate_custom_doh_url(url):
 
 
 def _doh_lookup(hostname, qtype_name, qtype_num, log_q, deadline=None,
-                custom_doh_url=None):
+                custom_doh_url=None, optional=False):
     """One DoH pass over the configured servers. Returns (outcome, data).
 
     Stops at the FIRST authoritative answer — positive, NXDOMAIN or NODATA —
@@ -658,7 +674,7 @@ def _doh_lookup(hostname, qtype_name, qtype_num, log_q, deadline=None,
                            f"DoH  {srv} returned HTTP {status} for {hostname}"))
                 _doh_mark(srv, False)
                 continue
-            outcome, data = _parse_dns_response(body, tid, qtype_num, pkt[12:])
+            outcome, data = _parse_dns_response(body, tid, qtype_num, pkt[12:], True)
             _doh_mark(srv, outcome != _DNS_TRANSPORT_FAIL)
             if outcome == _DNS_OK:
                 ip, ttl = data
@@ -702,7 +718,8 @@ def _doh_lookup(hostname, qtype_name, qtype_num, log_q, deadline=None,
             log_q.put(("DEBUG",
                        f"All DoH servers exhausted for {hostname} "
                        f"({qtype_name}): {last_err}"))
-    _note_doh(False)
+    if not optional:
+        _note_doh(False)
     return _DNS_TRANSPORT_FAIL, None
 
 
@@ -728,7 +745,7 @@ def resolve_doh(hostname, use_doh, log_q, custom_doh_url=None,
             return _system_lookup(hostname)
     ip = _resolve_shared(hostname, use_doh, log_q, custom_doh_url,
                          allow_fallback)
-    return _routable_or_raise(hostname, ip, log_q)
+    return _routable_or_raise(hostname, ip[0] if isinstance(ip, tuple) else ip, log_q)
 
 
 _inflight: "dict[tuple, Future]" = {}
@@ -740,6 +757,11 @@ def _resolve_shared(hostname, use_doh, log_q, custom_doh_url,
     """Run one lookup per name at a time. A page opening many connections to
     one host shares a single lookup, including its failure."""
     key = (hostname, use_doh, custom_doh_url, allow_fallback)
+    return _shared(key, lambda: _resolve_name(hostname, use_doh, log_q,
+                                               custom_doh_url, allow_fallback))
+
+
+def _shared(key, lookup):
     with _inflight_lock:
         pending = _inflight.get(key)
         leader = pending is None
@@ -748,9 +770,7 @@ def _resolve_shared(hostname, use_doh, log_q, custom_doh_url,
     if not leader:
         return pending.result()
     try:
-        ip = _resolve_name(hostname, use_doh, log_q,
-                           custom_doh_url=custom_doh_url,
-                           allow_fallback=allow_fallback)
+        ip = lookup()
     except BaseException as exc:
         pending.set_exception(exc)
         raise
@@ -764,7 +784,9 @@ def _resolve_shared(hostname, use_doh, log_q, custom_doh_url,
 
 def _resolve_name(hostname, use_doh, log_q, custom_doh_url=None,
                   allow_fallback=False):
-    """DoH only, unless `allow_fallback` adds ordinary DNS behind it:
+    """Return one address or a tuple of secure DNS candidates.
+
+    DoH only, unless `allow_fallback` adds ordinary DNS behind it:
 
     DoH → public UDP → public TCP → AAAA → system DNS. Prefers IPv4;
     falls back to IPv6 for hosts that publish only AAAA.
@@ -782,7 +804,7 @@ def _resolve_name(hostname, use_doh, log_q, custom_doh_url=None,
     if not use_doh:
         return _system_lookup(hostname)
 
-    cache_key = f"{custom_doh_url.strip()}|{hostname}" if custom_doh_url else hostname
+    cache_key = (hostname, custom_doh_url, allow_fallback)
     cached = _cache_get(cache_key)
     if cached is not None:
         return cached
@@ -926,3 +948,56 @@ def _resolve_name(hostname, use_doh, log_q, custom_doh_url=None,
             getattr(socket, "EAI_AGAIN", -3),
             f"could not resolve {hostname} within {RESOLVE_BUDGET:.0f}s")
     return _system_lookup(hostname)
+
+
+def ipv6_available():
+    return _family_usable(socket.AF_INET6)
+
+
+def connection_targets(host, secure, log_q, url, fallback):
+    """Return initial addresses and whether a secure AAAA query is useful."""
+    if _is_ip(host):
+        return (host,), False
+    if secure:
+        listed = _hosts_names().get(host.rstrip(".").lower())
+        if listed:
+            return (listed,), False
+    if not secure or _is_local_name(host):
+        info = socket.getaddrinfo(host, None, type=socket.SOCK_STREAM)
+        ips = tuple(dict.fromkeys(sa[0] for family, _, _, _, sa in info
+                                  if family in (socket.AF_INET, socket.AF_INET6)))
+        if not ips:
+            raise socket.gaierror(f"no usable address for {host}")
+        return ips, False
+
+    result = _resolve_shared(host, True, log_q, url, fallback)
+    ips = result if isinstance(result, tuple) else (result,)
+    if ips[0] in ("0.0.0.0", "::"):
+        return ips[:1], False
+    if _skip_unroutable(ips[0]):
+        if ":" in ips[0]:
+            raise _no_route_error(host, ips[0])
+        return (), True
+    return ips, ":" not in ips[0]
+
+
+def ipv6_targets(host, url, log_q, deadline):
+    """Recovery lookups use only the selected secure DNS policy."""
+    key = ("AAAA", host, url, False)
+
+    def lookup():
+        cached = _cache_get(key)
+        if cached is not None:
+            return cached
+        outcome, data = _doh_lookup(host, "AAAA", _DNS_TYPE_AAAA, log_q,
+                                    deadline=deadline, custom_doh_url=url, optional=True)
+        if outcome == _DNS_OK:
+            ips, ttl = data
+            result = ips if isinstance(ips, tuple) else (ips,)
+            _cache_put(key, result, ttl)
+            return result
+        if outcome == _DNS_NODATA:
+            _cache_put(key, (), data)
+        return ()
+
+    return _shared(key, lookup)

@@ -6,6 +6,13 @@ for its history. The Linux application has been rebranded from SNIper to
 HelloShard; saved preferences and proxy recovery files retain their old paths
 to keep existing installations working.
 
+## 2.10.0 — 2026-12-19
+
+### Connection recovery
+
+- When a site has several addresses, HelloShard can try another one immediately after a connection failure or after 250 milliseconds if the first attempt is still waiting.
+- HelloShard can use IPv6 when IPv4 is unreachable. The attempts share a ten-second connection timeout, and only the winning connection receives browser data.
+
 ## 2.9.4 — 2026-12-19
 
 ### Performance
