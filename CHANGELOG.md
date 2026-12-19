@@ -6,6 +6,13 @@ for its history. The Linux application has been rebranded from SNIper to
 HelloShard; saved preferences and proxy recovery files retain their old paths
 to keep existing installations working.
 
+## 2.11.0 — 2026-12-20
+
+### Network changes
+
+- HelloShard refreshes DNS and route information when the desktop reports a network change or the computer wakes from sleep. You can keep the proxy running as you move between networks.
+- Late DNS replies from the previous network can no longer replace fresh answers. HelloShard retries interrupted lookups once.
+
 ## 2.10.0 — 2026-12-19
 
 ### Connection recovery

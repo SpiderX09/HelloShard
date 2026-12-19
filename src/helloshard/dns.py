@@ -11,6 +11,7 @@ import struct
 import secrets
 from collections import OrderedDict
 from concurrent.futures import Future
+from contextvars import ContextVar
 from urllib.parse import urlsplit
 
 from helloshard import __version__
@@ -45,6 +46,13 @@ _DOH_USER_AGENT = "Mozilla/5.0 HelloShard/" + __version__
 
 _dns_cache: "OrderedDict[object, tuple[str | tuple[str, ...], float]]" = OrderedDict()
 _dns_lock = threading.Lock()
+_network = 0
+# Carry the network on which a shared lookup began through all fallback paths.
+_lookup_network = ContextVar("lookup_network", default=None)
+
+
+def _outdated():
+    return _lookup_network.get() not in (None, _network)
 
 
 def _cache_get(hostname):
@@ -62,6 +70,8 @@ def _cache_get(hostname):
 
 def _cache_put(hostname, ip, ttl):
     with _dns_lock:
+        if _outdated():
+            return
         _dns_cache[hostname] = (ip, time.monotonic() + min(ttl, DNS_TTL_MAX))
         _dns_cache.move_to_end(hostname)
         while len(_dns_cache) > DNS_CACHE_MAX:
@@ -91,6 +101,8 @@ def _neg_cache_get(hostname):
 
 def _neg_cache_put(hostname, reason, ttl):
     with _dns_lock:
+        if _outdated():
+            return
         _dns_neg_cache[hostname] = (time.monotonic() + ttl, reason)
         _dns_neg_cache.move_to_end(hostname)
         while len(_dns_neg_cache) > DNS_CACHE_MAX:
@@ -102,13 +114,12 @@ _doh_retry_at: "dict[str, float]" = {}
 
 
 def clear_caches():
-    """Forget every answer and server failure. Called when a session starts,
-    since the network may have changed since the last one."""
-    global _doh_failures
-    close_idle()
-    with _family_lock:
-        _family_state.clear()
+    """Start a new network generation on startup, route changes and resume."""
+    global _doh_failures, _network
     with _dns_lock:
+        _network += 1
+        close_idle()
+        _family_state.clear()
         _dns_cache.clear()
         _dns_neg_cache.clear()
         _doh_retry_at.clear()
@@ -117,6 +128,8 @@ def clear_caches():
 
 def _doh_mark(server, ok):
     with _dns_lock:
+        if _outdated():
+            return
         if ok:
             _doh_retry_at.pop(server, None)
         else:
@@ -139,6 +152,8 @@ def secure_dns_failures():
 def _note_doh(ok):
     global _doh_failures
     with _dns_lock:
+        if _outdated():
+            return
         _doh_failures = 0 if ok else _doh_failures + 1
 
 
@@ -237,13 +252,13 @@ _FAMILY_PROBE_ADDR = {
 }
 _FAMILY_RECHECK = 30.0  # seconds between route re-probes
 _family_state: dict = {}
-_family_lock = threading.Lock()
 
 
 def _family_usable(family):
     """True if the host currently has a usable route for this address family."""
     now = time.monotonic()
-    with _family_lock:
+    with _dns_lock:
+        network = _network
         cached = _family_state.get(family)
         if cached is not None and now < cached[1]:
             return cached[0]
@@ -260,7 +275,9 @@ def _family_usable(family):
             s.close()
     except OSError:
         usable = False
-    with _family_lock:
+    with _dns_lock:
+        if network != _network:
+            return usable
         _family_state[family] = (usable, now + _FAMILY_RECHECK)
     return usable
 
@@ -749,7 +766,6 @@ def resolve_doh(hostname, use_doh, log_q, custom_doh_url=None,
 
 
 _inflight: "dict[tuple, Future]" = {}
-_inflight_lock = threading.Lock()
 
 
 def _resolve_shared(hostname, use_doh, log_q, custom_doh_url,
@@ -762,24 +778,35 @@ def _resolve_shared(hostname, use_doh, log_q, custom_doh_url,
 
 
 def _shared(key, lookup):
-    with _inflight_lock:
-        pending = _inflight.get(key)
-        leader = pending is None
+    # A new request must never wait for DNS on an obsolete network. Retry
+    # interrupted lookups once, sharing work with requests on the new link.
+    for _attempt in range(2):
+        with _dns_lock:
+            network = _network
+            scoped = (network, key)
+            pending = _inflight.get(scoped)
+            leader = pending is None
+            if leader:
+                pending = _inflight[scoped] = Future()
         if leader:
-            pending = _inflight[key] = Future()
-    if not leader:
-        return pending.result()
-    try:
-        ip = lookup()
-    except BaseException as exc:
-        pending.set_exception(exc)
-        raise
-    else:
-        pending.set_result(ip)
-        return ip
-    finally:
-        with _inflight_lock:
-            _inflight.pop(key, None)
+            token = _lookup_network.set(network)
+            try:
+                pending.set_result(lookup())
+            except BaseException as exc:
+                pending.set_exception(exc)
+            finally:
+                _lookup_network.reset(token)
+                with _dns_lock:
+                    _inflight.pop(scoped, None)
+        try:
+            result = pending.result()
+        except OSError:
+            if network == _network:
+                raise
+        else:
+            if network == _network:
+                return result
+    raise socket.gaierror(socket.EAI_AGAIN, "Network changed during DNS lookup")
 
 
 def _resolve_name(hostname, use_doh, log_q, custom_doh_url=None,

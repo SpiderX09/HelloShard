@@ -102,6 +102,8 @@ HelloShard caches DNS answers and shares simultaneous lookups for the same name.
 
 When a site has several addresses, HelloShard tries IPv4 first. If the connection fails or takes more than 250 milliseconds, it can try another address, including IPv6 when available. These attempts share a ten-second connection timeout. Only the first successful connection receives the browser’s data. Once a site responds, HelloShard passes its response back to the browser, including any access restrictions.
 
+When the desktop reports a network change or the computer wakes from sleep, HelloShard clears cached DNS answers, resolver failures and IPv4 and IPv6 route information. It closes the idle secure DNS connection and retries a lookup interrupted by a network change once. Existing connections stay open. If the network switch interrupted a download or stream, you may need to retry it in the app.
+
 Your network can still see the IP addresses you connect to.
 
 A **custom resolver** is used on its own. If it fails, the lookup fails rather than fall back to another service. Finding the resolver itself uses your system's DNS.
@@ -219,7 +221,7 @@ When you change interface text in the code, run `python3 packaging/translations.
 ## Making a release
 
 1. Set the new version in `src/helloshard/__init__.py`, `packaging/debian/control`, the README's install steps, `CHANGELOG.md` and the releases in `packaging/io.github.SpiderX09.HelloShard.metainfo.xml`.
-2. Once the change is on `main` and its tests pass, push a tag: `git tag v2.10.0 && git push origin v2.10.0`.
+2. Once the change is on `main` and its tests pass, push a tag: `git tag v2.11.0 && git push origin v2.11.0`.
 
 GitHub then tests it, builds the package and the Flatpak, publishes the release and updates the apt repository. The repository lives in a release named `apt`, a prerelease that is never marked latest, because networks that block GitHub Pages usually still allow GitHub release downloads. A copy also goes to GitHub Pages for 2.2.0, which pointed there. The repository is signed with the key in the `APT_SIGNING_KEY` secret. Its public half is `packaging/apt/helloshard-archive-keyring.asc`, which the package installs, and the release fails if the two do not match.
 

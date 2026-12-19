@@ -1,0 +1,113 @@
+"""Recovery across DNS and routing changes without using public resolvers."""
+from concurrent.futures import ThreadPoolExecutor
+import queue
+import socket
+import threading
+
+import pytest
+
+from helloshard import dns, proxy
+
+
+@pytest.fixture(autouse=True)
+def reset(monkeypatch):
+    dns.clear_caches()
+    monkeypatch.setattr(dns, "_skip_unroutable", lambda _: False)
+    yield
+    dns.clear_caches()
+
+
+def test_switch_changes_new_connections_and_keeps_existing_stream(monkeypatch):
+    address = "127.0.0.1"
+
+    def answer(*args, **kwargs):
+        return dns._DNS_OK, ((address,), 600)
+
+    monkeypatch.setattr(dns, "_doh_lookup", answer)
+    with socket.create_server((address, 0)) as first:
+        port = first.getsockname()[1]
+
+        def connect():
+            return proxy.connect_remote("switch.test", port, True, queue.Queue())
+
+        with connect() as old, first.accept()[0] as peer:
+            address = "127.0.0.2"
+            with socket.create_server((address, port)) as second:
+                dns.clear_caches()
+                with connect() as new:
+                    assert new.getpeername() == second.getsockname()
+                old.sendall(b"ok")
+                peer.settimeout(2)
+                assert peer.recv(2) == b"ok"
+
+
+@pytest.mark.parametrize("late_answer", [
+    (dns._DNS_OK, (("192.0.2.1",), 600)),
+    (dns._DNS_NXDOMAIN, 600),
+    (dns._DNS_TRANSPORT_FAIL, None),
+])
+def test_late_response_cannot_poison_new_network(monkeypatch, late_answer):
+    started = threading.Event()
+    release = threading.Event()
+
+    def answer(*args, **kwargs):
+        if not started.is_set():
+            started.set()
+            assert release.wait(5)
+            dns._doh_mark("resolver", False)
+            dns._note_doh(False)
+            return late_answer
+        return dns._DNS_OK, (("192.0.2.2",), 600)
+
+    monkeypatch.setattr(dns, "_doh_lookup", answer)
+
+    def resolve():
+        return dns.resolve_doh("switch.test", True, queue.Queue())
+
+    with ThreadPoolExecutor(2) as pool:
+        first = pool.submit(resolve)
+        try:
+            assert started.wait(2)
+            dns.clear_caches()
+            assert pool.submit(resolve).result(timeout=2) == "192.0.2.2"
+        finally:
+            release.set()
+        assert first.result(timeout=2) == resolve() == "192.0.2.2"
+    assert not dns._doh_demoted("resolver")
+    assert dns.secure_dns_failures() == 0
+
+
+def test_network_flapping_has_bounded_retries(monkeypatch):
+    attempts = []
+
+    def answer(*args, **kwargs):
+        attempts.append(1)
+        dns.clear_caches()
+        return dns._DNS_OK, (("192.0.2.1",), 600)
+
+    monkeypatch.setattr(dns, "_doh_lookup", answer)
+    with pytest.raises(socket.gaierror) as error:
+        dns.resolve_doh("switch.test", True, queue.Queue())
+    assert error.value.errno == socket.EAI_AGAIN
+    assert len(attempts) == 2
+
+
+def test_route_probe_refreshes_after_network_change(monkeypatch):
+    class Probe:
+        source = "::"
+
+        def connect(self, address):
+            pass
+
+        def getsockname(self):
+            return (self.source, 0)
+
+        def close(self):
+            pass
+
+    monkeypatch.setattr(socket, "socket", lambda *args: Probe())
+    assert not dns.ipv6_available()
+    Probe.source = "2001:db8::1"
+    assert not dns.ipv6_available()
+    dns.clear_caches()
+    assert dns.ipv6_available()
