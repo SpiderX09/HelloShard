@@ -54,10 +54,10 @@ HelloShard needs a GNOME desktop.
 
 ### Ubuntu 24.04 or 26.04
 
-Download `helloshard-linux_2.10.0_all.deb` from [Releases](https://github.com/SpiderX09/HelloShard/releases/latest), then run:
+Download `helloshard-linux_2.11.0_all.deb` from [Releases](https://github.com/SpiderX09/HelloShard/releases/latest), then run:
 
 ```sh
-sudo apt install "$HOME/Downloads/helloshard-linux_2.10.0_all.deb"
+sudo apt install "$HOME/Downloads/helloshard-linux_2.11.0_all.deb"
 ```
 
 Open **HelloShard** from your apps and press the power button.
@@ -72,10 +72,10 @@ sudo apt purge helloshard-linux
 
 ### Other distributions: Flatpak
 
-On Fedora, Debian, Linux Mint, Arch and others with GNOME, use the Flatpak. Download `helloshard-linux_2.10.0_x86_64.flatpak` from [Releases](https://github.com/SpiderX09/HelloShard/releases/latest), then run:
+On Fedora, Debian, Linux Mint, Arch and others with GNOME, use the Flatpak. Download `helloshard-linux_2.11.0_x86_64.flatpak` from [Releases](https://github.com/SpiderX09/HelloShard/releases/latest), then run:
 
 ```sh
-flatpak install --user "$HOME/Downloads/helloshard-linux_2.10.0_x86_64.flatpak"
+flatpak install --user "$HOME/Downloads/helloshard-linux_2.11.0_x86_64.flatpak"
 ```
 
 HelloShard needs GNOME's shared runtime, which comes from Flathub, the main Flatpak store; HelloShard itself is not on Flathub. Flatpak usually offers to add Flathub while installing. If it says the runtime cannot be found instead, add Flathub first: `flatpak remote-add --user --if-not-exists flathub https://dl.flathub.org/repo/flathub.flatpakrepo`.

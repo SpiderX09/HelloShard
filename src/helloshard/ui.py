@@ -24,7 +24,7 @@ from helloshard import (  # noqa: E402
     apps, autostart, diagnostics, finder, learned, shaping, skiplist, updates)
 from helloshard import i18n  # noqa: E402
 from helloshard.i18n import _, ngettext  # noqa: E402
-from helloshard.dns import secure_dns_failures, validate_custom_doh_url  # noqa: E402
+from helloshard.dns import clear_caches, secure_dns_failures, validate_custom_doh_url  # noqa: E402
 from helloshard.linuxprefs import (  # noqa: E402
     load_custom_doh_url, save_custom_doh_url, save_language)
 from helloshard.linuxproxy import acquire_app_lock  # noqa: E402
@@ -129,6 +129,10 @@ class Window(Adw.ApplicationWindow):
         self._set_state(OFF)
 
         self._watch_system_proxy()
+        self._sleep_offset = self._suspended_seconds()
+        monitor = Gio.NetworkMonitor.get_default()
+        handler = monitor.connect("network-changed", self._network_changed)
+        app.connect("shutdown", lambda *_args: monitor.disconnect(handler))
         GLib.timeout_add(TICK_MS, self._tick)
         GLib.timeout_add_seconds(5, lambda: (self._check_updates(),
                                              GLib.SOURCE_REMOVE)[1])
@@ -1268,8 +1272,22 @@ class Window(Adw.ApplicationWindow):
                 or http.get_int("port") != self.proxy.port)
 
     # ── Periodic update ──────────────────────────────────────────────────────
+    @staticmethod
+    def _suspended_seconds():
+        # Linux BOOTTIME includes suspend, MONOTONIC excludes it. This also
+        # works inside Flatpak without access to the system login manager.
+        return time.clock_gettime(time.CLOCK_BOOTTIME) - time.monotonic()
+
+    def _network_changed(self, *_args):
+        clear_caches()
+        self._watch_dns()
+
     def _tick(self):
         try:
+            offset = self._suspended_seconds()
+            if offset - self._sleep_offset > 1:
+                self._network_changed()
+            self._sleep_offset = offset
             # The accept loop can fail and end the session on its own thread;
             # this is where the window learns of it.
             if self.proxy.take_unexpected_stop() and self.state == ON:

@@ -35,6 +35,7 @@ with open(os.path.join(_APPS, "smoke-chat.desktop"), "w") as _entry:
     _entry.write("[Desktop Entry]\nType=Application\nName=Smoke Chat\n"
                  f"Exec={_HOME}/smoke-chat %U\nIcon=dialog-information\n")
 
+from helloshard import dns  # noqa: E402
 import helloshard.ui as ui  # noqa: E402
 from helloshard.i18n import _  # noqa: E402
 from gi.repository import GLib  # noqa: E402
@@ -86,6 +87,21 @@ def steps():
     yield from until(lambda: w.state == ui.ON)
     assert mode() == "'manual'"
     assert w.running_with.fallback is False, "ordinary DNS must be off by default"
+
+    # Network changes and resume must refresh DNS without cycling the proxy.
+    session = w.proxy.started_at
+    monitor = ui.Gio.NetworkMonitor.get_default()
+    for available in (False, True):
+        dns._cache_put("switch.test", "192.0.2.1", 600)
+        dns._neg_cache_put("absent.test", "nxdomain", 600)
+        monitor.emit("network-changed", available)
+        assert dns._cache_get("switch.test") is None
+        assert dns._neg_cache_get("absent.test") is None
+    dns._note_doh(False)
+    w._sleep_offset -= 60
+    w._tick()
+    assert dns.secure_dns_failures() == 0
+    assert w.proxy.started_at == session and mode() == "'manual'"
 
     w.set_frag.set_value(5)
     yield from until(lambda: banner(w) == _("Restart the proxy to use your new settings"))
@@ -289,6 +305,8 @@ def steps():
     codes = w.languages
     other = "de" if ui.i18n.chosen_language() != "de" and _("Settings") != "Einstellungen" \
         else "ru"
+    # Reset restored the default port, which a real desktop session may own.
+    w.set_port.set_value(free_port())
     w.set_language.set_selected(codes.index(other))
     assert ui.i18n.chosen_language() == other
     assert w.set_language.get_subtitle() == _("Used when HelloShard opens again")
