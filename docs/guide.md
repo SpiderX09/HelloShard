@@ -98,6 +98,8 @@ The list is kept in `~/.config/sniper/skip-sites.json`, up to 200 entries.
 
 With secure DNS on, HelloShard tries its built-in DNS-over-HTTPS servers in turn. If all of them fail, the site does not load. It uses ordinary DNS, which your network can read and alter, only if you turn on **Allow ordinary DNS as a backup**.
 
+HelloShard caches DNS answers and shares simultaneous lookups for the same name. When several new names need resolving, it can reuse one encrypted connection to the same resolver and profile for up to ten seconds from connection setup. This saves repeated handshakes. The resolver can associate queries sent over that connection. Turning the proxy off closes the idle connection.
+
 Your network can still see the IP addresses you connect to.
 
 A **custom resolver** is used on its own. If it fails, the lookup fails rather than fall back to another service. Finding the resolver itself uses your system's DNS.
@@ -177,6 +179,7 @@ Its settings are in `~/.var/app/io.github.SpiderX09.HelloShard/config/sniper/`, 
 | `src/helloshard/shaping.py` | The ways to split a ClientHello |
 | `src/helloshard/finder.py` | Find what works: testing each method against a site |
 | `src/helloshard/dns.py` | Name lookups and caching |
+| `src/helloshard/doh.py` | Secure DNS transport and connection reuse |
 | `src/helloshard/autostart.py`, `updates.py`, `diagnostics.py` | Turn on at login, update check, bug report details |
 | `packaging/shell-extension/`, `src/helloshard/shellext.py` | The Quick Settings toggle, and its text for translation |
 | `src/helloshard/apps.py` | Opening apps that ignore the proxy through HelloShard |
@@ -214,7 +217,7 @@ When you change interface text in the code, run `python3 packaging/translations.
 ## Making a release
 
 1. Set the new version in `src/helloshard/__init__.py`, `packaging/debian/control`, the README's install steps, `CHANGELOG.md` and the releases in `packaging/io.github.SpiderX09.HelloShard.metainfo.xml`.
-2. Once the change is on `main` and its tests pass, push a tag: `git tag v2.9.3 && git push origin v2.9.3`.
+2. Once the change is on `main` and its tests pass, push a tag: `git tag v2.9.4 && git push origin v2.9.4`.
 
 GitHub then tests it, builds the package and the Flatpak, publishes the release and updates the apt repository. The repository lives in a release named `apt`, a prerelease that is never marked latest, because networks that block GitHub Pages usually still allow GitHub release downloads. A copy also goes to GitHub Pages for 2.2.0, which pointed there. The repository is signed with the key in the `APT_SIGNING_KEY` secret. Its public half is `packaging/apt/helloshard-archive-keyring.asc`, which the package installs, and the release fails if the two do not match.
 

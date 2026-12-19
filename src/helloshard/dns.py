@@ -1,11 +1,4 @@
-"""Name resolution chain: DoH over a fragmented ClientHello, then plain
-UDP/53 and TCP/53 public resolvers, then the system resolver as a last
-resort. Also holds the DNS packet builder/parser, the positive/negative
-caches and the address-family routing probe.
-
-Logic is unchanged from the original embedded proxy core; only the shared
-constants now come from helloshard.config.
-"""
+"""Resolve names with secure DNS, caching and optional ordinary DNS fallback."""
 from __future__ import annotations
 
 import os
@@ -21,6 +14,7 @@ from concurrent.futures import Future
 from urllib.parse import urlsplit
 
 from helloshard import __version__
+from helloshard.doh import close_idle, get as _fragmented_https_get
 from helloshard.i18n import _
 from helloshard.config import (
     DOH_SERVERS,
@@ -32,7 +26,6 @@ from helloshard.config import (
     UDP_DNS_TIMEOUT,
     RESOLVE_BUDGET,
     DNS_CACHE_MAX,
-    _DOH_FRAGMENT_SIZE,
 )
 
 
@@ -49,18 +42,6 @@ def _is_ip(h):
 # Sent with every DoH request. Built from the package version, so a release
 # never ships an old version number here.
 _DOH_USER_AGENT = "Mozilla/5.0 HelloShard/" + __version__
-
-_doh_ssl_ctx = ssl.create_default_context()
-try:
-    _doh_ssl_ctx.set_alpn_protocols(["http/1.1"])
-except (NotImplementedError, AttributeError):
-    pass
-# Pin the TLS floor explicitly. create_default_context() already defaults to
-# 1.2, but stating it removes the version-dependent ambiguity across Python
-# builds. The floor stays at 1.2 (not 1.3) so the handshake still completes
-# through TLS-MITM appliances that lack 1.3 support; 1.3 is still offered and
-# used whenever the path allows it.
-_doh_ssl_ctx.minimum_version = ssl.TLSVersion.TLSv1_2
 
 _dns_cache: "OrderedDict[str, tuple[str, float]]" = OrderedDict()
 _dns_lock = threading.Lock()
@@ -124,6 +105,7 @@ def clear_caches():
     """Forget every answer and server failure. Called when a session starts,
     since the network may have changed since the last one."""
     global _doh_failures
+    close_idle()
     with _dns_lock:
         _dns_cache.clear()
         _dns_neg_cache.clear()
@@ -392,7 +374,7 @@ def _negative_ttl(buf, off, nscount):
     return _NEG_TTL_DEFAULT
 
 
-def _parse_dns_response(buf, expected_tid, want_type=_DNS_TYPE_A):
+def _parse_dns_response(buf, expected_tid, want_type=_DNS_TYPE_A, question=None):
     """Classify a DNS response. Returns an (outcome, data) tuple:
 
       (_DNS_OK, (ip, ttl))          — first record of want_type found
@@ -421,6 +403,10 @@ def _parse_dns_response(buf, expected_tid, want_type=_DNS_TYPE_A):
     off = 12
     off = _skip_name(buf, off)
     if off + 4 > len(buf):
+        return fail
+    # DoH uses transaction ID zero. Check the echoed question as well so a
+    # response for another name on a reused connection is never accepted.
+    if question is not None and buf[12:off + 4].lower() != question.lower():
         return fail
     question_type, question_class = struct.unpack(">HH", buf[off:off + 4])
     if question_type != want_type or question_class != 1:
@@ -567,184 +553,6 @@ def _resolve_via_public_tcp(hostname, log_q, qtype=_DNS_TYPE_A, deadline=None):
     return None
 
 
-# ── Fragmented HTTPS GET (for DoH) ────────────────────────────────────────────
-# Python's `urllib` (and `ssl.wrap_socket` in general) writes the TLS
-# ClientHello in a single TCP segment. On networks that block DoH via DPI —
-# either by fingerprinting the ClientHello or by RST-injecting traffic to
-# well-known resolver IPs — every DoH request fails before DNS is resolved at
-# all, so the proxy falls back to plain UDP DNS, which is itself often
-# poisoned for blocked hostnames.
-#
-# We drive the TLS handshake by hand through SSL BIOs and send the first
-# outgoing TCP write (the ClientHello, with its TLS fingerprint and extensions)
-# split into 2-byte segments — the same trick the proxy uses for client
-# traffic. Once the handshake completes, the rest of the connection runs at
-# normal speed.
-
-
-def _send_segmented(sock, data, seg_size):
-    """Send `data` in seg_size-byte TCP segments. TCP_NODELAY must be on."""
-    if seg_size < 1:
-        seg_size = 1
-    off, n = 0, len(data)
-    while off < n:
-        end = min(off + seg_size, n)
-        chunk_off = off
-        while chunk_off < end:
-            sent = sock.send(data[chunk_off:end])
-            if sent == 0:
-                raise OSError("socket closed during segmented send")
-            chunk_off += sent
-        off = end
-
-
-def _parse_http_response(raw):
-    """Minimal HTTP/1.x response parser. Handles chunked transfer encoding."""
-    sep = raw.find(b"\r\n\r\n")
-    if sep < 0:
-        raise ValueError("malformed HTTP response (no header terminator)")
-    header_block = raw[:sep].decode("latin-1", errors="replace")
-    body = raw[sep + 4:]
-
-    status_line, _sep, rest = header_block.partition("\r\n")
-    parts = status_line.split(" ", 2)
-    if len(parts) < 2 or not parts[1].isdigit():
-        raise ValueError("malformed HTTP status line")
-    status = int(parts[1])
-
-    headers = {}
-    for line in rest.split("\r\n"):
-        if ":" in line:
-            k, _sep, v = line.partition(":")
-            headers[k.strip().lower()] = v.strip()
-
-    if headers.get("transfer-encoding", "").lower() == "chunked":
-        decoded = bytearray()
-        i = 0
-        while i < len(body):
-            j = body.find(b"\r\n", i)
-            if j < 0:
-                break
-            size_str = body[i:j].split(b";", 1)[0].strip()
-            try:
-                size = int(size_str, 16)
-            except ValueError:
-                break
-            if size == 0:
-                break
-            start = j + 2
-            decoded.extend(body[start:start + size])
-            i = start + size + 2
-        body = bytes(decoded)
-    return status, body
-
-
-def _fragmented_https_get(server_host, path_with_query, headers, timeout,
-                          tls_hostname=None, host_header=None, port=443):
-    """Issue HTTPS GET with the ClientHello fragmented.
-
-    Returns (status, body). Raises on connect / handshake / read errors.
-    """
-    # `timeout` bounds the whole request. Applied per read, a server sending a
-    # byte at a time could hold a lookup open indefinitely.
-    deadline = time.monotonic() + timeout
-    sock = socket.create_connection((server_host, port), timeout=timeout)
-    try:
-        sock.setsockopt(socket.IPPROTO_TCP, socket.TCP_NODELAY, 1)
-        incoming = ssl.MemoryBIO()
-        outgoing = ssl.MemoryBIO()
-        ssl_obj = _doh_ssl_ctx.wrap_bio(
-            incoming, outgoing, server_hostname=tls_hostname or server_host,
-        )
-        client_hello_sent = False
-
-        def _flush():
-            nonlocal client_hello_sent
-            pending = outgoing.read()
-            if not pending:
-                return
-            if not client_hello_sent:
-                _send_segmented(sock, pending, _DOH_FRAGMENT_SIZE)
-                client_hello_sent = True
-            else:
-                sock.sendall(pending)
-
-        def _pull():
-            remaining = deadline - time.monotonic()
-            if remaining <= 0:
-                raise TimeoutError("DoH request timed out")
-            sock.settimeout(remaining)
-            chunk = sock.recv(16384)
-            if not chunk:
-                raise OSError("EOF during TLS exchange")
-            incoming.write(chunk)
-
-        while True:
-            try:
-                ssl_obj.do_handshake()
-                break
-            except ssl.SSLWantReadError:
-                _flush()
-                _pull()
-            except ssl.SSLWantWriteError:
-                _flush()
-        _flush()
-
-        # IPv6 literals need brackets in Host; socket APIs take bare addresses.
-        host_header = host_header or server_host
-        if ":" in host_header and not host_header.startswith("["):
-            host_header = f"[{host_header}]"
-        if port != 443:
-            host_header = f"{host_header}:{port}"
-        lines = [
-            f"GET {path_with_query} HTTP/1.1",
-            f"Host: {host_header}",
-            "Connection: close",
-        ]
-        for k, v in headers.items():
-            lines.append(f"{k}: {v}")
-        req = ("\r\n".join(lines) + "\r\n\r\n").encode("ascii")
-
-        sent = 0
-        while sent < len(req):
-            try:
-                n = ssl_obj.write(req[sent:])
-                sent += n
-                _flush()
-            except ssl.SSLWantReadError:
-                _flush()
-                _pull()
-            except ssl.SSLWantWriteError:
-                _flush()
-
-        response = bytearray()
-        while True:
-            try:
-                data = ssl_obj.read(16384)
-                if not data:
-                    break
-                response.extend(data)
-            except ssl.SSLWantReadError:
-                _flush()
-                try:
-                    _pull()
-                except OSError:
-                    break
-            except ssl.SSLZeroReturnError:
-                break
-            except ssl.SSLError as e:
-                if "UNEXPECTED_EOF" in str(e).upper():
-                    break
-                raise
-
-        return _parse_http_response(bytes(response))
-    finally:
-        try:
-            sock.close()
-        except OSError:
-            pass
-
-
 def validate_custom_doh_url(url):
     """Return a normalized optional HTTPS DoH endpoint or raise ValueError."""
     if not url or not url.strip():
@@ -843,14 +651,14 @@ def _doh_lookup(hostname, qtype_name, qtype_num, log_q, deadline=None,
                 timeout=timeout,
                 tls_hostname=tls_hostname,
                 host_header=host_header,
-                port=port,
+                port=port, endpoint=srv,
             )
             if status != 200 or len(body) < 12:
                 log_q.put(("DEBUG",
                            f"DoH  {srv} returned HTTP {status} for {hostname}"))
                 _doh_mark(srv, False)
                 continue
-            outcome, data = _parse_dns_response(body, tid, qtype_num)
+            outcome, data = _parse_dns_response(body, tid, qtype_num, pkt[12:])
             _doh_mark(srv, outcome != _DNS_TRANSPORT_FAIL)
             if outcome == _DNS_OK:
                 ip, ttl = data

@@ -10,6 +10,7 @@ import time
 
 from helloshard.config import MAX_CONNECTIONS
 from helloshard.proxy import handle_client
+from helloshard.doh import close_idle
 from helloshard.dns import clear_caches, validate_custom_doh_url
 from helloshard.shaping import describe
 from helloshard.linuxproxy import (
@@ -279,6 +280,7 @@ class ProxyServer:
         if thread is not None and thread is not threading.current_thread():
             thread.join(timeout=3)
         conns.close_all()
+        close_idle()
         # Undo our own change from the durable baseline and clear it. If the
         # user changed the proxy while we ran, restore backs off and leaves it;
         # a clean stop leaves no residue for the next launch either way.
@@ -397,6 +399,7 @@ class ProxyServer:
                 self._sock = None
                 self._thread = None   # the session is over
                 self._conns.close_all()
+                close_idle()
                 with self._sys_lock:
                     try:
                         result = proxy_restore()
