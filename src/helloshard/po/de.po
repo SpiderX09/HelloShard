@@ -403,7 +403,7 @@ msgstr "Die Sandbox kann Ihrem Menü keine Apps hinzufügen. Das deb-Paket kann 
 
 #: src/helloshard/ui.py:572
 msgid "Add App…"
-msgstr "App hinzufügen …"
+msgstr "App hinzufügen…"
 
 #. Keep each {placeholder} exactly as it is.
 #: src/helloshard/ui.py:597
@@ -641,7 +641,7 @@ msgstr "Geben Sie den Namen einer Website ein, zum Beispiel example.org"
 
 #: src/helloshard/ui.py:935
 msgid "Testing…"
-msgstr "Wird getestet …"
+msgstr "Wird getestet…"
 
 #. Keep each {placeholder} exactly as it is.
 #: src/helloshard/ui.py:967
@@ -715,7 +715,7 @@ msgstr "Apps verbinden sich direkt. Drücken Sie den Knopf, um zu starten."
 
 #: src/helloshard/ui.py:1113
 msgid "Starting…"
-msgstr "Wird gestartet …"
+msgstr "Wird gestartet…"
 
 #: src/helloshard/ui.py:1113
 msgid "Pointing GNOME at HelloShard"
@@ -727,7 +727,7 @@ msgstr "Apps, die den System-Proxy nutzen, laufen über HelloShard"
 
 #: src/helloshard/ui.py:1115
 msgid "Stopping…"
-msgstr "Wird gestoppt …"
+msgstr "Wird gestoppt…"
 
 #: src/helloshard/ui.py:1115
 msgid "Restoring your proxy settings"
