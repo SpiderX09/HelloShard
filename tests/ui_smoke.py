@@ -122,6 +122,11 @@ def steps():
     assert any("Omitted 3 older events" in row.text for row in w.log)
     w.log.remove_all()
 
+    w.set_url.set_text("https://resolver.test?key=private-query")
+    assert "resolver.test" in w.row_dns.get_subtitle()
+    assert "private-query" not in w.row_dns.get_subtitle()
+    w.set_url.set_text("")
+
     w.set_port.set_value(free_port())
     w.lookup_action("toggle").activate(None)
     yield from until(lambda: w.state == ui.ON)

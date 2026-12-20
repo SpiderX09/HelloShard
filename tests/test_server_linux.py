@@ -87,3 +87,12 @@ def test_occupied_port_never_changes_desktop_settings(proxy_adapter):
         assert caught.value.errno == errno.EADDRINUSE
     assert not server.has_session
     assert not proxy_adapter
+
+
+def test_start_keeps_resolver_query_out_of_activity(proxy_adapter):
+    server = ProxyServer()
+    server.start(0, 2, True, doh_url="https://resolver.test?key=private-query")
+    try:
+        assert "private-query" not in str(server.log_q.drain(20))
+    finally:
+        server.stop()

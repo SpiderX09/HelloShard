@@ -204,9 +204,8 @@ class ProxyServer:
                     "An automatic proxy configuration was active; it has been "
                     "temporarily disabled and will be restored on stop."))
             if doh_url:
-                endpoint = doh_url.split("/", 3)[2]
                 self.log_q.put(("INFO",
-                    f"Custom secure DNS endpoint selected: {endpoint}; no DNS fallback."))
+                    "Custom secure DNS endpoint selected; no DNS fallback."))
 
     def _abort_start(self, sock):
         """Undo a start() that failed after binding (called with _lock held):

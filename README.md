@@ -43,7 +43,7 @@ HelloShard runs a small proxy on your own computer that splits that message, so 
 - **Apps that ignore the proxy.** Steam, Discord, VS Code and other apps that skip GNOME's proxy setting get a version in your apps menu that opens them through HelloShard.
 - **Feels native.** GTK 4 and libadwaita, light and dark themes, a **Keyboard Shortcuts** guide in the main menu, and a compact layout for narrow windows.
 - **In your language.** English, German and Russian, following your desktop or chosen in Settings. Adding a language takes one file: see [Translations](docs/guide.md#translations).
-- **No root, no account, no tracking.** It runs as you and keeps its settings on your computer. The only request it makes for itself is a daily update check, which you can turn off.
+- **No root, no account, no tracking.** It runs as you and keeps its settings on your computer. You can turn off GitHub update checks in Settings. See [Privacy](docs/guide.md#privacy) for what HelloShard stores and shares.
 
 | Activity | Settings |
 | :---: | :---: |
@@ -55,15 +55,15 @@ HelloShard needs a GNOME desktop.
 
 ### Ubuntu 24.04 or 26.04
 
-Download `helloshard-linux_2.15.1_all.deb` from [Releases](https://github.com/SpiderX09/HelloShard/releases/latest), then run:
+Download `helloshard-linux_2.16.0_all.deb` from [Releases](https://github.com/SpiderX09/HelloShard/releases/latest), then run:
 
 ```sh
-sudo apt install "$HOME/Downloads/helloshard-linux_2.15.1_all.deb"
+sudo apt install "$HOME/Downloads/helloshard-linux_2.16.0_all.deb"
 ```
 
 Open **HelloShard** from your apps and press the power button.
 
-**Updates install themselves.** The package adds HelloShard's signed apt repository, so new versions arrive with your other software updates. To get only manual updates instead, delete `/etc/apt/sources.list.d/helloshard.sources`.
+**Updates through APT.** The package adds HelloShard's signed apt repository, so new versions arrive with your other software updates. To get only manual updates instead, delete `/etc/apt/sources.list.d/helloshard.sources`.
 
 To remove HelloShard:
 
@@ -73,10 +73,10 @@ sudo apt purge helloshard-linux
 
 ### Other distributions: Flatpak
 
-On Fedora, Debian, Linux Mint, Arch and others with GNOME, use the Flatpak. Download `helloshard-linux_2.15.1_x86_64.flatpak` from [Releases](https://github.com/SpiderX09/HelloShard/releases/latest), then run:
+On Fedora, Debian, Linux Mint, Arch and others with GNOME, use the Flatpak. Download `helloshard-linux_2.16.0_x86_64.flatpak` from [Releases](https://github.com/SpiderX09/HelloShard/releases/latest), then run:
 
 ```sh
-flatpak install --user "$HOME/Downloads/helloshard-linux_2.15.1_x86_64.flatpak"
+flatpak install --user "$HOME/Downloads/helloshard-linux_2.16.0_x86_64.flatpak"
 ```
 
 HelloShard needs GNOME's shared runtime, which comes from Flathub, the main Flatpak store; HelloShard itself is not on Flathub. Flatpak usually offers to add Flathub while installing. If it says the runtime cannot be found instead, add Flathub first: `flatpak remote-add --user --if-not-exists flathub https://dl.flathub.org/repo/flathub.flatpakrepo`.

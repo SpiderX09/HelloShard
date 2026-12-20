@@ -33,7 +33,7 @@ Activity keeps the most recent 2,000 rows in memory. Consecutive identical messa
 | Sites that skip HelloShard | Local network | For sites that do not work through HelloShard, or that you want to reach directly. See [Sites that skip HelloShard](#sites-that-skip-helloshard). |
 | Language | Same as the system | To use HelloShard in another language than your desktop. It changes when HelloShard opens again; **Restart Now** does that for you, and turns the proxy back on if it was on. |
 | Turn on at login | Off | To start the proxy in the background when you log in. |
-| Check for updates | On | Turn it off to stop the daily request to GitHub for the latest version number. |
+| Check for updates | On | After setup, the app checks GitHub at startup and every 24 hours while running. Turn this off to stop those checks. |
 | Detailed activity | Off | When tracking down a problem. |
 
 You can change settings while the proxy is on. HelloShard offers to restart it when a change needs that.
@@ -129,6 +129,14 @@ Your network can still see the IP addresses you connect to.
 A **custom resolver** is used on its own. If it fails, the lookup fails rather than fall back to another service. Finding the resolver itself uses your system's DNS.
 
 Names that only your computer or network knows use your system's DNS instead: anything in `/etc/hosts`, single-word names, and endings such as `.local` and `.lan`.
+
+## Privacy
+
+- **Local access.** HelloShard listens on `127.0.0.1`. Other programs on the same computer can use this port while the proxy is on, including programs running under other accounts. The proxy does not authenticate individual users.
+- **Activity.** The app keeps recent entries in memory. They can include site names, IP addresses, ports and times. Since 2.16, HTTP request paths and queries and custom resolver paths and queries are omitted from Activity. This also applies to detailed entries and text copied from the list. Review copied text before sharing. Earlier copies may still be in clipboard history.
+- **Saved data.** Settings include the full custom resolver URL, which may identify your account. The skip list and remembered methods can contain site names. These files use account permissions and store plain text. Keep backups and screenshots of Settings private. Use **Forget** under **Remembered sites** to clear learned methods.
+- **DNS.** The resolver sees the names it looks up. See [Find what works](#find-what-works) for the separate system DNS comparison.
+- **Updates.** The optional version check contacts GitHub over HTTPS. GitHub receives the connection IP address and a HelloShard user agent. The request excludes your Activity and settings. APT checks for packages separately.
 
 ## Limits
 
@@ -246,7 +254,7 @@ When you change interface text in the code, run `python3 packaging/translations.
 ## Making a release
 
 1. Set the new version in `src/helloshard/__init__.py`, `packaging/debian/control`, the README's install steps, `CHANGELOG.md` and the releases in `packaging/io.github.SpiderX09.HelloShard.metainfo.xml`.
-2. Once the change is on `main` and its tests pass, push a tag: `git tag v2.15.1 && git push origin v2.15.1`.
+2. Once the change is on `main` and its tests pass, push a tag: `git tag v2.16.0 && git push origin v2.16.0`.
 
 GitHub then tests it, builds the package and the Flatpak, publishes the release and updates the apt repository. The repository lives in a release named `apt`, a prerelease that is never marked latest, because networks that block GitHub Pages usually still allow GitHub release downloads. A copy also goes to GitHub Pages for 2.2.0, which pointed there. The repository is signed with the key in the `APT_SIGNING_KEY` secret. Its public half is `packaging/apt/helloshard-archive-keyring.asc`, which the package installs, and the release fails if the two do not match.
 

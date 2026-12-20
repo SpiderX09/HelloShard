@@ -1,7 +1,7 @@
 """Find out whether a newer HelloShard has been released.
 
 The only request HelloShard makes for itself. It asks GitHub for the latest
-release number, sends nothing about the user, and downloads nothing.
+release metadata without sending Activity or preferences. It never installs packages.
 """
 from __future__ import annotations
 
