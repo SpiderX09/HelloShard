@@ -34,6 +34,8 @@ trap cleanup EXIT
 # GNOME Shell's gettext ignores LANGUAGE under the C locale, so use a real one.
 LANG=$(locale -a | grep -iE '^[a-z]{2}_[A-Z]{2}\.utf-?8$' | head -1)
 [ -n "$LANG" ] || { echo "needs a UTF-8 locale such as en_US.UTF-8 (locale-gen)" >&2; exit 2; }
+# Override inherited LC_ALL or LC_MESSAGES, which otherwise take precedence.
+export LC_ALL="$LANG"
 export XDG_RUNTIME_DIR=$T/run XDG_CONFIG_HOME=$T/config XDG_DATA_HOME=$T/data \
     XDG_CACHE_HOME=$T/cache XDG_STATE_HOME=$T/state GSETTINGS_BACKEND=keyfile \
     XDG_CURRENT_DESKTOP=GNOME XDG_SESSION_TYPE=wayland LANGUAGE LANG
@@ -176,6 +178,10 @@ click
 until_true "the proxy turning on from the toggle" 30 mode_is manual
 click
 until_true "the proxy turning off from the toggle" 30 mode_is none
+# Mode is restored first. Wait for the remaining settings too, before
+# Shell writes extension preferences to the same isolated settings file.
+until_true "complete proxy restoration" 30 test ! -e "$XDG_STATE_HOME/sniper/proxy-restore.json"
+until_true "the visible window’s toggle showing off" 10 shows "false,$OFF"
 running || fail "HelloShard must keep running while its window is open"
 echo "with the window open, the toggle turns the proxy on and off"
 

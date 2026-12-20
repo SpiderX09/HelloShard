@@ -16,6 +16,7 @@ import fcntl
 import json
 import os
 from pathlib import Path
+import select
 import subprocess
 import sys
 import tempfile
@@ -55,6 +56,7 @@ _BASELINE = _STATE_DIR / "proxy-restore.json"
 _LOCK = _STATE_DIR / "proxy-restore.lock"
 _APP_LOCK = _STATE_DIR / "app.lock"
 _APP_LOCK_HANDLE = None
+_GUARD = None
 _TOUCH = (
     (_ROOT, "mode"),
     (_ROOT, "autoconfig-url"),
@@ -134,11 +136,72 @@ def _get(schema, key):
     return result.stdout.strip()
 
 
+def _arm_guard():
+    """Hold the same app lock through recovery, even if the owner dies."""
+    global _GUARD
+    if _APP_LOCK_HANDLE is None:
+        return  # standalone adapter calls do not own an app session
+    if _GUARD is not None:
+        if _GUARD.poll() is None:
+            return
+        _disarm_guard()
+    script = Path(__file__).resolve().parents[1] / "watch_proxy.py"
+    lock_fd = _APP_LOCK_HANDLE.fileno()
+    child = subprocess.Popen(
+        [sys.executable, "-I", str(script), str(lock_fd)], stdin=subprocess.PIPE,
+        stdout=subprocess.PIPE, pass_fds=(lock_fd,),
+        start_new_session=True,
+    )
+    try:
+        ready = select.poll()
+        ready.register(child.stdout, select.POLLIN)
+        if not ready.poll(5000) or child.stdout.read(1) != b"R":
+            raise RuntimeError("HelloShard could not start crash recovery.")
+    except BaseException:
+        child.kill()
+        child.wait()
+        child.stdin.close()
+        raise
+    finally:
+        child.stdout.close()
+    _GUARD = child
+
+
+def _disarm_guard():
+    global _GUARD
+    if _GUARD is None:
+        return
+    child, _GUARD = _GUARD, None
+    with contextlib.suppress(BrokenPipeError):
+        with child.stdin:
+            child.stdin.write(b"D")
+    try:
+        child.wait(timeout=2)
+    except subprocess.TimeoutExpired:
+        # The baseline is already restored. A stalled helper must not
+        # keep the instance lock or block shutdown indefinitely.
+        child.kill()
+        child.wait()
+
+
 def _set(schema, key, value):
     subprocess.run(
         ["gsettings", "set", schema, key, value], check=True, timeout=10,
+        # On a crash, delay EOF until any in-flight writer has finished.
+        pass_fds=(_GUARD.stdin.fileno(),) if _GUARD else (),
         stdout=subprocess.PIPE, stderr=subprocess.PIPE, text=True,
     )
+
+
+def _set_checked(schema, key, value):
+    """dconf can lose its session bus and still let gsettings exit zero."""
+    _set(schema, key, value)
+    reported = _get(schema, key)
+    if reported == value:
+        return reported
+    if key == "ignore-hosts" and _parse_list(reported) == _parse_list(value):
+        return reported
+    raise OSError(f"GNOME did not confirm the proxy setting {schema}.{key}.")
 
 
 def _read_baseline():
@@ -148,9 +211,41 @@ def _read_baseline():
         return None
     except (OSError, ValueError) as exc:
         raise RuntimeError(f"Cannot read HelloShard's GNOME proxy recovery file: {exc}") from exc
-    if not isinstance(data, dict) or data.get("version") != _VERSION:
+    if not isinstance(data, dict) or type(data.get("version")) is not int or data["version"] != _VERSION:
         raise RuntimeError("HelloShard found an unknown GNOME proxy recovery file and left settings untouched.")
+    _validate_record(data)
     return data
+
+
+def _validate_record(data):
+    """Validate every saved value before restoring the first key."""
+    from gi.repository import Gio, GLib
+
+    source = Gio.SettingsSchemaSource.get_default()
+    original, applied = data.get("original"), data.get("applied")
+    invalid = "HelloShard found an incomplete or invalid proxy recovery file. Settings were left untouched."
+    if not isinstance(original, dict) or not isinstance(applied, dict):
+        raise RuntimeError(invalid)
+    for schema, key in _TOUCH:
+        ident = f"{schema}|{key}"
+        if ident in _ADDED_LATER and ident not in original and ident not in applied:
+            continue
+        schema_info = source.lookup(schema, True) if source else None
+        if not schema_info or not schema_info.has_key(key):
+            raise RuntimeError("A required GNOME proxy setting is unavailable.")
+        spec = schema_info.get_key(key)
+        values = [original.get(ident), applied.get(ident)]
+        if ident == _IGNORE and "pending_ignore" in data:
+            values.append(data["pending_ignore"])
+        for value in values:
+            if not isinstance(value, str) or "\x00" in value:
+                raise RuntimeError(invalid)
+            try:
+                parsed = GLib.Variant.parse(spec.get_value_type(), value, None, None)
+            except GLib.Error as exc:
+                raise RuntimeError(invalid) from exc
+            if not spec.range_check(parsed):
+                raise RuntimeError(invalid)
 
 
 def _write_baseline(data):
@@ -228,20 +323,17 @@ def _restore_locked():
     data = _read_baseline()
     if data is None:
         return "already"
-    original = data.get("original", {})
-    applied = data.get("applied", {})
-    if not isinstance(original, dict) or not isinstance(applied, dict):
-        raise RuntimeError("HelloShard's GNOME proxy recovery file is incomplete; settings were left untouched.")
+    original, applied = data["original"], data["applied"]
     changed = False
     for schema, key in _TOUCH:
         ident = f"{schema}|{key}"
-        if ident in _ADDED_LATER and ident not in original and ident not in applied:
-            continue      # recorded by an older version, which left it alone
-        if ident not in original or ident not in applied:
-            raise RuntimeError("HelloShard's GNOME proxy recovery file is incomplete; settings were left untouched.")
+        if ident not in original:
+            continue  # older records predate this key
         live = _get(schema, key)
-        if live == applied[ident]:
-            _set(schema, key, original[ident])
+        if live == original[ident]:
+            continue
+        if live == applied[ident] or (ident == _IGNORE and live == data.get("pending_ignore")):
+            _set_checked(schema, key, original[ident])
             changed = True
     _BASELINE.unlink(missing_ok=True)
     _sync_state_dir()
@@ -254,8 +346,7 @@ def proxy_enable(addr, skip=()):
     own."""
     _ensure_gnome()
     with _state_lock():
-        if _read_baseline() is not None:
-            _restore_locked()
+        _restore_locked()
         host, _, port_text = addr.rpartition(":")
         if not host or not port_text.isdigit():
             raise ValueError(f"Invalid local proxy address: {addr}")
@@ -290,19 +381,21 @@ def proxy_enable(addr, skip=()):
             "original": original,
             "applied": applied,
         }
+        _validate_record(data)
+        _arm_guard()
         _write_baseline(data)
         try:
             # Mode comes first in _TOUCH and is set last here, so apps never see
             # manual mode with somebody else's old host and port.
             for schema, key in reversed(_TOUCH):
-                _set(schema, key, applied[f"{schema}|{key}"])
-            # Restore compares the live list with this record: keep it in the
-            # form gsettings reports.
-            reported = _get(_ROOT, "ignore-hosts")
-            if reported != applied[_IGNORE] and _parse_list(reported) == _parse_list(
-                    applied[_IGNORE]):
-                applied[_IGNORE] = reported
-                _write_baseline(data)
+                ident = f"{schema}|{key}"
+                if applied[ident] == original[ident]:
+                    continue
+                reported = _set_checked(schema, key, applied[ident])
+                if reported != applied[ident]:
+                    # GNOME may serialize an empty string list as @as [].
+                    applied[ident] = reported
+                    _write_baseline(data)
         except (OSError, subprocess.SubprocessError) as exc:
             try:
                 _restore_locked()
@@ -322,18 +415,24 @@ def proxy_update_skip(skip):
         if data is None or _IGNORE not in data.get("original", {}):
             return False
         applied = data["applied"]
-        if _get(_ROOT, "ignore-hosts") != applied.get(_IGNORE):
+        live = _get(_ROOT, "ignore-hosts")
+        if live != applied.get(_IGNORE) and live != data.get("pending_ignore"):
             return False
+        if "pending_ignore" in data:
+            # Reconcile an earlier interrupted write before another edit.
+            applied[_IGNORE] = live
+            del data["pending_ignore"]
+            _write_baseline(data)
         value = _ignore_hosts(data["original"][_IGNORE], skip)
         if value == applied[_IGNORE]:
             return True
-        applied[_IGNORE] = value
+        # A crash can leave either side of the write live. Keep the last
+        # confirmed value until GNOME has accepted the replacement.
+        data["pending_ignore"] = value
         _write_baseline(data)
-        _set(_ROOT, "ignore-hosts", value)
-        reported = _get(_ROOT, "ignore-hosts")
-        if reported != value and _parse_list(reported) == _parse_list(value):
-            applied[_IGNORE] = reported
-            _write_baseline(data)
+        applied[_IGNORE] = _set_checked(_ROOT, "ignore-hosts", value)
+        del data["pending_ignore"]
+        _write_baseline(data)
         return True
 
 
@@ -341,16 +440,14 @@ def proxy_restore():
     """Restore our original values, preserving any keys changed by the user."""
     _ensure_gnome()
     with _state_lock():
-        data = _read_baseline()
-        if data is None:
-            return "already"
-        return _restore_locked()
+        result = _restore_locked()
+        _disarm_guard()
+        return result
 
 
 def recover_orphaned_proxy():
     """Restore a baseline left by a previous unclean app exit, if present."""
     _ensure_gnome()
     with _state_lock():
-        if _read_baseline() is None:
-            return None
-        return _restore_locked()
+        result = _restore_locked()
+        return None if result == "already" else result

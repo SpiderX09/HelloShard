@@ -6,6 +6,14 @@ for its history. The Linux application has been rebranded from SNIper to
 HelloShard; saved preferences and proxy recovery files retain their old paths
 to keep existing installations working.
 
+## 2.13.0 — 2026-12-20
+
+### Crash recovery
+
+- A helper tries to restore your GNOME proxy settings immediately if HelloShard crashes. If both processes exit, recovery can still run at the next launch or login.
+- HelloShard checks the saved settings before changing anything and keeps the recovery file if GNOME fails to confirm a restore.
+- An interrupted change to the sites that skip HelloShard no longer leaves the previous exceptions behind.
+
 ## 2.12.0 — 2026-12-20
 
 ### Activity during busy sessions
