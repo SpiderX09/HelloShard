@@ -82,6 +82,25 @@ def steps():
     yield from until(lambda: ui.load_linux_settings()
                      and ui.load_linux_settings()["welcomed"])
 
+    # Discoverable shortcuts and meaningful names on icon-only controls.
+    yield from until(lambda: dialogs() is None)
+    assert app.get_accels_for_action("win.shortcuts")
+    w.lookup_action("shortcuts").activate(None)
+    yield from until(lambda: dialogs() is not None)
+    assert dialogs().get_title() == _("Keyboard Shortcuts")
+    dialogs().close()
+    yield from until(lambda: dialogs() is None)
+    for widget in (w.power, w.search, w.problems):
+        assert ui.Gtk.test_accessible_has_property(widget, ui.Gtk.AccessibleProperty.LABEL)
+    assert w.power.get_tooltip_text() == _("Start Proxy")
+    assert w.status_title.get_accessible_role() == ui.Gtk.AccessibleRole.STATUS
+    w.lookup_action("find").activate(None)
+    yield from until(lambda: w.stack.get_visible_child_name() == "activity")
+    focus = w.get_focus()
+    assert focus is w.search or (focus and focus.is_ancestor(w.search))
+    w.lookup_action("page").activate(GLib.Variant("s", "home"))
+    assert w.stack.get_visible_child_name() == "home"
+
     # Repeats merge across UI ticks and count individually in diagnostics.
     warning = ("WARNING", "Repeated test warning")
     previous = sum(w.problems_seen.values())
@@ -106,6 +125,13 @@ def steps():
     yield from until(lambda: w.state == ui.ON)
     assert mode() == "'manual'"
     assert w.running_with.fallback is False, "ordinary DNS must be off by default"
+
+    assert w.power.get_tooltip_text() == _("Stop Proxy")
+    w._compact_stats(True)
+    assert w.stats.get_child().get_orientation() == ui.Gtk.Orientation.VERTICAL
+    assert w.stat_total.get_parent().get_orientation() == ui.Gtk.Orientation.HORIZONTAL
+    w._compact_stats(False)
+    assert w.stats.get_child().get_orientation() == ui.Gtk.Orientation.HORIZONTAL
 
     # Network changes and resume must refresh DNS without cycling the proxy.
     session = w.proxy.started_at
@@ -154,6 +180,8 @@ def steps():
     yield from until(lambda: w.state == ui.ON
                      and w.running_with.method == ui.shaping.RECORDS)
     assert _("Record split") in w.row_frag.get_subtitle()
+    assert w.set_method.get_subtitle() == _("Record split")
+    assert w.method_note.get_label() == ui.shaping.explanation(ui.shaping.RECORDS)
 
     # Find What Works, against a site that every method reaches
     ui.finder.find = lambda name, *a, report=None, **k: [
@@ -358,7 +386,9 @@ def steps():
     w.set_port.set_value(free_port())
     w.set_language.set_selected(codes.index(other))
     assert ui.i18n.chosen_language() == other
-    assert w.set_language.get_subtitle() == _("Used when HelloShard opens again")
+    assert w.set_language.get_subtitle() == ui.i18n.NAMES[other]
+    assert w.language_note.get_visible()
+    assert w.language_note.get_label() == _("Used when HelloShard opens again")
     w.lookup_action("toggle").activate(None)
     yield from until(lambda: w.state == ui.ON)
     w.restart_app()
@@ -366,6 +396,7 @@ def steps():
     assert w.state == ui.OFF and mode() == "'none'"
     assert restarted[0][-1] == "--turn-on"
     w.set_language.set_selected(0)
+    assert not w.language_note.get_visible()
     assert ui.i18n.chosen_language() == ""
     w.show_welcome()
     yield 500

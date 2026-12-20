@@ -4,8 +4,11 @@
 
 Press the power button to turn the proxy on, and press it again to turn it off. Closing the window while it is on asks whether to stop it or keep it running in the background. Open HelloShard again to get the window back.
 
+Open **Keyboard Shortcuts** in the main menu to see the keys available in the app. In narrow windows, the page buttons move to the bottom and the connection statistics stack vertically.
+
 | Shortcut | Action |
 | --- | --- |
+| <kbd>Ctrl</kbd>+<kbd>?</kbd> or <kbd>Ctrl</kbd>+<kbd>/</kbd> | Show keyboard shortcuts |
 | <kbd>Ctrl</kbd>+<kbd>P</kbd> | Turn the proxy on or off |
 | <kbd>Ctrl</kbd>+<kbd>F</kbd> | Search activity |
 | <kbd>Ctrl</kbd>+<kbd>T</kbd> | Find what works for a blocked site |
@@ -145,7 +148,7 @@ Rules about getting around network filters differ by place and by network. Check
 
 **"Port is already in use."** Choose another port in Settings, such as 8882.
 
-**"The system proxy was changed outside HelloShard."** Another app, often a VPN or a second proxy, took over. Press **Use HelloShard** to take it back.
+**"GNOME proxy settings changed"** Another app, often a VPN or a second proxy, took over. Press **Use HelloShard** to take it back.
 
 **No internet after a crash.** Reopen HelloShard to retry recovery. With the deb, you can also run `helloshard --recover` while the app is closed. If HelloShard reports an invalid recovery file, it leaves the settings alone. Check **Settings → Network → Proxy** and restore your previous configuration there. If you normally use no proxy, choose **Off**. Keep the recovery file private because it can contain proxy addresses and site exceptions.
 
@@ -241,7 +244,7 @@ When you change interface text in the code, run `python3 packaging/translations.
 ## Making a release
 
 1. Set the new version in `src/helloshard/__init__.py`, `packaging/debian/control`, the README's install steps, `CHANGELOG.md` and the releases in `packaging/io.github.SpiderX09.HelloShard.metainfo.xml`.
-2. Once the change is on `main` and its tests pass, push a tag: `git tag v2.14.0 && git push origin v2.14.0`.
+2. Once the change is on `main` and its tests pass, push a tag: `git tag v2.15.0 && git push origin v2.15.0`.
 
 GitHub then tests it, builds the package and the Flatpak, publishes the release and updates the apt repository. The repository lives in a release named `apt`, a prerelease that is never marked latest, because networks that block GitHub Pages usually still allow GitHub release downloads. A copy also goes to GitHub Pages for 2.2.0, which pointed there. The repository is signed with the key in the `APT_SIGNING_KEY` secret. Its public half is `packaging/apt/helloshard-archive-keyring.asc`, which the package installs, and the release fails if the two do not match.
 

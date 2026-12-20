@@ -6,6 +6,15 @@ for its history. The Linux application has been rebranded from SNIper to
 HelloShard; saved preferences and proxy recovery files retain their old paths
 to keep existing installations working.
 
+## 2.15.0 — 2026-12-20
+
+- Open **Keyboard Shortcuts** from the main menu or press Ctrl+? or Ctrl+/.
+- Keyboard focus is easier to see on the power button. Icon buttons and
+  search fields have accessible names. Activity rows include severity,
+  repeat count and time for screen readers.
+- Narrow windows stack connection statistics. Long button labels wrap
+  so larger text fits better in English, German and Russian.
+
 ## 2.14.0 — 2026-12-20
 
 ### Connection diagnostics
