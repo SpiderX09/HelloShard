@@ -88,6 +88,8 @@ def steps():
     w.lookup_action("shortcuts").activate(None)
     yield from until(lambda: dialogs() is not None)
     assert dialogs().get_title() == _("Keyboard Shortcuts")
+    # Adwaita 1.5 can ignore close() during the opening transition.
+    yield 350
     dialogs().close()
     yield from until(lambda: dialogs() is None)
     for widget in (w.power, w.search, w.problems):
