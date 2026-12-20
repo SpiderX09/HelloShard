@@ -338,7 +338,7 @@ def _automatic(client, remote, host, port, frag, log_q, early, connect, track, m
             return remote, None
         last = index + 1 == len(tries)
         if not last:
-            why = "got no answer" if reply is None else "was blocked"
+            why = "got no answer" if reply is None else "failed"
             log_q.put(("WARNING", f"{host}: {_method_name(method, piece)} {why}, "
                                   f"trying {_method_name(*tries[index + 1])}"))
         if not (last and reply):

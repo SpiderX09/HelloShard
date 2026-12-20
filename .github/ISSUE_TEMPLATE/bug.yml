@@ -41,7 +41,7 @@ body:
     id: found
     attributes:
       label: For a blocked site, what does Find What Works say?
-      description: On Home, press **Site Still Blocked?** and test the site. Write the result at the top, and what each method showed, such as "Blocked" or "No answer".
+      description: On Home, press **Site Still Blocked?** and test the site. Write the result at the top, and what each method showed, such as "HTTP 403" or "Connection refused". Leave out the site name.
   - type: textarea
     id: diagnostics
     attributes:

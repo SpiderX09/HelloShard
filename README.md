@@ -32,7 +32,7 @@ HelloShard runs a small proxy on your own computer that splits that message, so 
 
 - **One button.** Turns the proxy on for your whole GNOME session, and puts your old settings back when you turn it off, log out, or recover from a crash.
 - **Crash recovery.** A helper tries to restore your previous proxy settings if HelloShard exits unexpectedly. [How recovery works](docs/guide.md#what-it-changes-on-your-computer).
-- **Find what works.** Enter a blocked site and HelloShard tries each way of splitting, then tells you which one gets through.
+- **Find what works.** Compare connection methods and see HTTP status codes, DNS errors and certificate failures. [What the test checks](docs/guide.md#find-what-works).
 - **Automatic.** When a site's connection is blocked, HelloShard quietly tries the next way of splitting, and remembers for that site the one that gets through.
 - **Four ways to split.** From cutting the name in half, the fastest, to dividing it between TLS records for filters that join pieces back together.
 - **Connection recovery.** If a site’s first address is slow or unreachable, HelloShard can try another address, including IPv6.
@@ -55,10 +55,10 @@ HelloShard needs a GNOME desktop.
 
 ### Ubuntu 24.04 or 26.04
 
-Download `helloshard-linux_2.13.0_all.deb` from [Releases](https://github.com/SpiderX09/HelloShard/releases/latest), then run:
+Download `helloshard-linux_2.14.0_all.deb` from [Releases](https://github.com/SpiderX09/HelloShard/releases/latest), then run:
 
 ```sh
-sudo apt install "$HOME/Downloads/helloshard-linux_2.13.0_all.deb"
+sudo apt install "$HOME/Downloads/helloshard-linux_2.14.0_all.deb"
 ```
 
 Open **HelloShard** from your apps and press the power button.
@@ -73,10 +73,10 @@ sudo apt purge helloshard-linux
 
 ### Other distributions: Flatpak
 
-On Fedora, Debian, Linux Mint, Arch and others with GNOME, use the Flatpak. Download `helloshard-linux_2.13.0_x86_64.flatpak` from [Releases](https://github.com/SpiderX09/HelloShard/releases/latest), then run:
+On Fedora, Debian, Linux Mint, Arch and others with GNOME, use the Flatpak. Download `helloshard-linux_2.14.0_x86_64.flatpak` from [Releases](https://github.com/SpiderX09/HelloShard/releases/latest), then run:
 
 ```sh
-flatpak install --user "$HOME/Downloads/helloshard-linux_2.13.0_x86_64.flatpak"
+flatpak install --user "$HOME/Downloads/helloshard-linux_2.14.0_x86_64.flatpak"
 ```
 
 HelloShard needs GNOME's shared runtime, which comes from Flathub, the main Flatpak store; HelloShard itself is not on Flathub. Flatpak usually offers to add Flathub while installing. If it says the runtime cannot be found instead, add Flathub first: `flatpak remote-add --user --if-not-exists flathub https://dl.flathub.org/repo/flathub.flatpakrepo`.
