@@ -31,12 +31,13 @@ HelloShard runs a small proxy on your own computer that splits that message, so 
 ## Features
 
 - **One button.** Turns the proxy on for your whole GNOME session, and puts your old settings back when you turn it off, log out, or recover from a crash.
+- **Crash recovery.** A helper tries to restore your previous proxy settings if HelloShard exits unexpectedly. [How recovery works](docs/guide.md#what-it-changes-on-your-computer).
 - **Find what works.** Enter a blocked site and HelloShard tries each way of splitting, then tells you which one gets through.
 - **Automatic.** When a site's connection is blocked, HelloShard quietly tries the next way of splitting, and remembers for that site the one that gets through.
 - **Four ways to split.** From cutting the name in half, the fastest, to dividing it between TLS records for filters that join pieces back together.
 - **Connection recovery.** If a site’s first address is slow or unreachable, HelloShard can try another address, including IPv6.
 - **Secure DNS.** Encrypted lookups that move to another server when one is blocked. They never fall back to ordinary DNS unless you allow it. You can also use your own resolver, such as NextDNS.
-- **Live activity.** See and search every connection as it happens.
+- **Live activity.** See and search recent connections.
 - **Sites that skip HelloShard.** Your bank, your router or a site that misbehaves can open directly, set in Settings or from the Activity list.
 - **Quick Settings toggle.** With the deb, turn the proxy on and off from GNOME's menu at the top right, without opening the window.
 - **Apps that ignore the proxy.** Steam, Discord, VS Code and other apps that skip GNOME's proxy setting get a version in your apps menu that opens them through HelloShard.
@@ -54,10 +55,10 @@ HelloShard needs a GNOME desktop.
 
 ### Ubuntu 24.04 or 26.04
 
-Download `helloshard-linux_2.12.0_all.deb` from [Releases](https://github.com/SpiderX09/HelloShard/releases/latest), then run:
+Download `helloshard-linux_2.13.0_all.deb` from [Releases](https://github.com/SpiderX09/HelloShard/releases/latest), then run:
 
 ```sh
-sudo apt install "$HOME/Downloads/helloshard-linux_2.12.0_all.deb"
+sudo apt install "$HOME/Downloads/helloshard-linux_2.13.0_all.deb"
 ```
 
 Open **HelloShard** from your apps and press the power button.
@@ -72,10 +73,10 @@ sudo apt purge helloshard-linux
 
 ### Other distributions: Flatpak
 
-On Fedora, Debian, Linux Mint, Arch and others with GNOME, use the Flatpak. Download `helloshard-linux_2.12.0_x86_64.flatpak` from [Releases](https://github.com/SpiderX09/HelloShard/releases/latest), then run:
+On Fedora, Debian, Linux Mint, Arch and others with GNOME, use the Flatpak. Download `helloshard-linux_2.13.0_x86_64.flatpak` from [Releases](https://github.com/SpiderX09/HelloShard/releases/latest), then run:
 
 ```sh
-flatpak install --user "$HOME/Downloads/helloshard-linux_2.12.0_x86_64.flatpak"
+flatpak install --user "$HOME/Downloads/helloshard-linux_2.13.0_x86_64.flatpak"
 ```
 
 HelloShard needs GNOME's shared runtime, which comes from Flathub, the main Flatpak store; HelloShard itself is not on Flathub. Flatpak usually offers to add Flathub while installing. If it says the runtime cannot be found instead, add Flathub first: `flatpak remote-add --user --if-not-exists flathub https://dl.flathub.org/repo/flathub.flatpakrepo`.

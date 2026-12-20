@@ -77,3 +77,13 @@ def test_fatal_accept_error_fails_safe_and_restores(proxy_adapter):
     assert not server.has_session
     assert ("ERROR", "Accept error — proxy stopped unexpectedly.") in list(server.log_q.queue)
     assert proxy_adapter == [("restore",)]
+
+
+def test_occupied_port_never_changes_desktop_settings(proxy_adapter):
+    server = ProxyServer()
+    with socket.create_server(("127.0.0.1", 0)) as occupied:
+        with pytest.raises(OSError) as caught:
+            server.start(occupied.getsockname()[1], 2, True)
+        assert caught.value.errno == errno.EADDRINUSE
+    assert not server.has_session
+    assert not proxy_adapter

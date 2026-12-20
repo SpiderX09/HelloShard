@@ -260,7 +260,8 @@ def test_stop_without_a_session_logs_nothing(monkeypatch):
 
 
 def _fake_gsettings(tmp_path, monkeypatch, **changes):
-    values = {f"{schema}|{key}": "''" for schema, key in linuxproxy._TOUCH}
+    defaults = {"mode": "'none'", "port": "0", "enabled": "false", "ignore-hosts": "@as []"}
+    values = {f"{s}|{k}": defaults.get(k, "''") for s, k in linuxproxy._TOUCH}
     values.update(changes)
     order = []
     monkeypatch.setattr(linuxproxy, "_ensure_gnome", lambda: None)

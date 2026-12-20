@@ -134,13 +134,15 @@ Rules about getting around network filters differ by place and by network. Check
 
 **"The system proxy was changed outside HelloShard."** Another app, often a VPN or a second proxy, took over. Press **Use HelloShard** to take it back.
 
-**No internet after something went wrong.** Open HelloShard, which repairs leftover settings as it starts. You can also turn the proxy off in **Settings → Network → Proxy**.
+**No internet after a crash.** Reopen HelloShard to retry recovery. With the deb, you can also run `helloshard --recover` while the app is closed. If HelloShard reports an invalid recovery file, it leaves the settings alone. Check **Settings → Network → Proxy** and restore your previous configuration there. If you normally use no proxy, choose **Off**. Keep the recovery file private because it can contain proxy addresses and site exceptions.
 
 ## What it changes on your computer
 
 While on, HelloShard sets your user's GNOME HTTP and HTTPS proxy to its own address, empties the FTP and SOCKS proxy, and adds its exceptions to GNOME's list of hosts that skip the proxy. It empties those two because it serves neither, and because GNOME's manual proxy mode would otherwise send some traffic, such as Firefox's WebSockets, to whatever proxy another program left there. It first records the old values, and later puts back each one that nothing else has changed since. That happens when you turn it off, quit, or log out.
 
-The package also adds a login task that restores the old values after a crash or power loss. It does nothing otherwise.
+While the proxy is on, a helper waits for HelloShard to exit. If the app crashes, the helper tries to restore your previous settings immediately. It needs no administrator privileges and makes no network requests. On a clean stop it exits after restoration.
+
+If both processes stop together, for example during a power loss or sandbox shutdown, recovery waits until HelloShard next starts or its login task runs. The deb installs that task automatically. If GNOME cannot confirm a change during restoration, HelloShard keeps the recovery file for another attempt.
 
 It also installs the [Quick Settings toggle](#quick-settings-toggle), which stays off until you turn it on:
 
@@ -194,7 +196,7 @@ Its settings are in `~/.var/app/io.github.SpiderX09.HelloShard/config/sniper/`, 
 | `src/helloshard/apps.py` | Opening apps that ignore the proxy through HelloShard |
 | `src/helloshard/learned.py` | The sites Automatic remembers |
 | `src/helloshard/skiplist.py` | Sites that skip HelloShard |
-| `src/helloshard/linuxproxy.py` | Reading and restoring GNOME proxy settings |
+| `src/helloshard/linuxproxy.py`, `src/watch_proxy.py` | Saving, verifying and restoring GNOME proxy settings after a stop or crash |
 | `src/helloshard/i18n.py`, `po/` | Translations |
 | `packaging/` | The Debian package, icons, desktop entry and app description (metainfo) |
 | `packaging/flatpak/` | The Flatpak manifest |
@@ -226,7 +228,7 @@ When you change interface text in the code, run `python3 packaging/translations.
 ## Making a release
 
 1. Set the new version in `src/helloshard/__init__.py`, `packaging/debian/control`, the README's install steps, `CHANGELOG.md` and the releases in `packaging/io.github.SpiderX09.HelloShard.metainfo.xml`.
-2. Once the change is on `main` and its tests pass, push a tag: `git tag v2.12.0 && git push origin v2.12.0`.
+2. Once the change is on `main` and its tests pass, push a tag: `git tag v2.13.0 && git push origin v2.13.0`.
 
 GitHub then tests it, builds the package and the Flatpak, publishes the release and updates the apt repository. The repository lives in a release named `apt`, a prerelease that is never marked latest, because networks that block GitHub Pages usually still allow GitHub release downloads. A copy also goes to GitHub Pages for 2.2.0, which pointed there. The repository is signed with the key in the `APT_SIGNING_KEY` secret. Its public half is `packaging/apt/helloshard-archive-keyring.asc`, which the package installs, and the release fails if the two do not match.
 
