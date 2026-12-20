@@ -145,3 +145,23 @@ def test_the_flathub_build_never_asks_github(monkeypatch):
     assert not updates.from_flathub()
     monkeypatch.setenv("HELLOSHARD_UPDATES", "flathub")
     assert updates.from_flathub()
+
+
+def test_report_rejects_unknown_problem_labels():
+    report = diagnostics.report(default_settings(), True, True, 8,
+                                {"private.test:443": 2, "other": 1}, "GTK 4",
+                                active=3, pending=True, matches=False)
+    assert "private.test" not in report and "other ×3" in report
+    assert "3 active" in report and "Pending restart: yes" in report
+    assert "GNOME HTTP/HTTPS proxy: changed" in report
+
+
+def test_connection_diagnosis_distinguishes_dns_and_transport_errors():
+    for reason, kind in [
+        ("name has no usable address", "site has no address"),
+        ("name resolved only to IPv6 ::1, which has no usable route on this host", "no route"),
+        ("Connection refused", "connection refused"),
+        ("Connection to example.test timed out", "connection timeout"),
+        ("secure DNS unavailable", "secure DNS unavailable"),
+    ]:
+        assert diagnostics.classify(f"Could not connect to example.test:443 -> {reason}") == kind

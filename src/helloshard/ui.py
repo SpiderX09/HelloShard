@@ -81,13 +81,14 @@ def describe_start_error(exc, port):
 
 
 def _system_proxy_settings():
-    """(proxy, http) Gio.Settings, or None where the schemas are missing.
+    """(proxy, http, https) Gio.Settings, or None where the schemas are missing.
     Gio.Settings aborts the whole process on an unknown schema."""
     source = Gio.SettingsSchemaSource.get_default()
     root = "org.gnome.system.proxy"
-    if source is None or source.lookup(root, True) is None:
+    names = (root, f"{root}.http", f"{root}.https")
+    if source is None or any(source.lookup(name, True) is None for name in names):
         return None
-    return Gio.Settings.new(root), Gio.Settings.new(f"{root}.http")
+    return tuple(Gio.Settings.new(name) for name in names)
 
 
 class LogEntry(GObject.Object):
@@ -788,9 +789,41 @@ class Window(Adw.ApplicationWindow):
     def _problem(problem):
         return {
             finder.DNS: _("Address not found"), finder.UNREACHABLE: _("Could not connect"),
-            finder.RESET: _("Blocked"), finder.INTERCEPTED: _("Answered by someone else"),
+            finder.RESET: _("Connection closed"), finder.INTERCEPTED: _("Certificate rejected"),
+            finder.TLS: _("TLS failed"), finder.REFUSED: _("Connection refused"),
+            finder.INVALID_HTTP: _("Invalid HTTP reply"),
             finder.TIMEOUT: _("No answer"),
         }.get(problem, _("Did not work"))
+
+    @staticmethod
+    def _http_advice(status):
+        if status == 429:
+            return _("Too many requests. Wait before trying again.")
+        if status in (401, 403):
+            return _("The server denied this request. Open the site in your browser to check its access requirements.")
+        if status >= 500:
+            return _("The server reported an error. Try again later.")
+        return _("The server rejected this test request. A browser may get a different response.")
+
+    def _test_outcome(self, kind, best):
+        if kind == finder.HTTP:
+            return (_("Server replied with HTTP {status}").format(status=best.status),
+                    self._http_advice(best.status))
+        return {
+            "direct": (_("The site replied without HelloShard"),
+                       _("This checks the home address only. Other pages, sign-in and media can behave differently.")),
+            "configured": (_("No splitting needed"),
+                           _("The comparison without HelloShard failed. The configured DNS test got a reply without splitting.")),
+            "ordinary-only": (_("Only the direct comparison worked"),
+                              _("Check your resolver settings and try again.")),
+            "unreachable": (_("Could not reach the tested address"),
+                            _("Check your connection and try again later. The site may be offline.")),
+            "intercepted": (_("Certificate rejected"),
+                            _("Check the site name and your system clock. Keep certificate checks enabled.")),
+            "no-luck": (_("No method worked"),
+                        _("Check the results below. A failed connection alone cannot confirm blocking.")),
+            "found": (_("Found a way through"), ""),
+        }[kind]
 
     def find_what_works(self):
         site = Adw.EntryRow(title=_("Blocked site, for example example.org"),
@@ -800,9 +833,8 @@ class Window(Adw.ApplicationWindow):
                           css_classes=["suggested-action"])
         site.add_suffix(test)
         ask = Adw.PreferencesGroup(
-            description=_("HelloShard connects to the site with each method, the way "
-                          "your browser would, and finds one that gets through. It "
-                          "uses your DNS settings and takes a few seconds."))
+            description=_("Tests the site’s home address over HTTPS without signing in or following redirects. "
+                          "The comparison also asks your system DNS for the site name."))
         ask.add(site)
         results = Adw.PreferencesGroup(title=_("Methods"), visible=False)
         outcome_icon = Gtk.Image(pixel_size=32, valign=Gtk.Align.START)
@@ -850,9 +882,14 @@ class Window(Adw.ApplicationWindow):
                              else "window-close-symbolic",
                              css_classes=["success" if result.ok else "dim-label"])
             row.add_suffix(mark)
-            row.set_subtitle(_("Worked in {seconds} s").format(
-                seconds=locale.format_string("%.1f", result.seconds))
-                             if result.ok else self._problem(result.problem))
+            if result.status:
+                detail = _("HTTP {status} in {seconds} s").format(
+                    status=result.status, seconds=locale.format_string("%.1f", result.seconds))
+            elif result.ok:
+                detail = _("Worked in {seconds} s").format(seconds=locale.format_string("%.1f", result.seconds))
+            else:
+                detail = self._problem(result.problem)
+            row.set_subtitle(detail)
 
         def finished(search, name, attempts, error):
             if not state["open"] or search != state["search"]:
@@ -862,32 +899,20 @@ class Window(Adw.ApplicationWindow):
             use.set_visible(False)
             if error is not None:
                 results.set_visible(False)
-                title, text = (_("Could not look up {site}").format(site=name),
-                               _("Check that you are online. Secure DNS may be blocked "
-                                 "on this network: see the DNS settings."))
+                title = _("Could not look up {site}").format(site=name)
+                reason = diagnostics.classify(str(error))
+                if reason == "site does not exist":
+                    text = _("DNS reported that this name does not exist. Check the spelling.")
+                elif reason == "site has no address":
+                    text = _("DNS returned no IPv4 or IPv6 address for this name.")
+                elif reason == "no route":
+                    title = _("No route to the address")
+                    text = _("DNS found an address, but your network has no route to it.")
+                else:
+                    text = _("Check your connection and DNS settings, then try again.")
             else:
                 kind, best = finder.verdict(attempts)
-                title, text = {
-                    "not-blocked": (_("{site} is not blocked here").format(site=name),
-                                    _("It opens even without HelloShard. If your browser "
-                                      "still cannot open it, restart the browser.")),
-                    "dns": (_("HelloShard already gets through"),
-                            _("Your network’s DNS sends {site} to a blocked server, "
-                              "or to none. HelloShard’s secure DNS finds one that "
-                              "works, so no splitting is needed. Keep the proxy on, "
-                              "and restart your browser if the site still does not "
-                              "open.").format(site=name)),
-                    "ip-blocked": (_("The site’s address is blocked"),
-                                   _("HelloShard only helps with filters that read site "
-                                     "names. A VPN may get through.")),
-                    "intercepted": (_("Your network answers for this site"),
-                                    _("Something other than the real site replied, so "
-                                      "there is no way through with HelloShard.")),
-                    "no-luck": (_("Nothing got through"),
-                                _("This network’s filter reads the site name however it "
-                                  "is split.")),
-                    "found": (_("Found a way through"), ""),
-                }[kind]
+                title, text = self._test_outcome(kind, best)
                 if kind == "found" and self.settings["method"] == shaping.AUTO:
                     learned.shared().worked(name, best.method, best.frag)
                     text = _("Automatic now uses “{method}” for {site}. Restart your "
@@ -905,7 +930,7 @@ class Window(Adw.ApplicationWindow):
                             method=best.label, site=name)
                         use.set_visible(True)
                         state["best"] = best
-            good = error is None and kind in ("found", "not-blocked", "dns")
+            good = error is None and kind in ("found", "direct", "configured")
             outcome_title.set_label(title)
             outcome_text.set_label(text)
             outcome_text.set_visible(bool(text))
@@ -947,7 +972,7 @@ class Window(Adw.ApplicationWindow):
                     attempts = finder.find(
                         name, session.secure, session.url, session.fallback,
                         report=lambda a: GLib.idle_add(show_attempt, search, a))
-                except OSError as exc:
+                except (OSError, ValueError) as exc:
                     return None, exc
                 return attempts, None
 
@@ -1265,10 +1290,10 @@ class Window(Adw.ApplicationWindow):
     def _proxy_taken_over(self):
         if not self._system_proxy:
             return False
-        root, http = self._system_proxy
+        root, http, https = self._system_proxy
         return (root.get_string("mode") != "manual"
-                or http.get_string("host") != "127.0.0.1"
-                or http.get_int("port") != self.proxy.port)
+                or any(item.get_string("host") != "127.0.0.1"
+                       or item.get_int("port") != self.proxy.port for item in (http, https)))
 
     # ── Periodic update ──────────────────────────────────────────────────────
     @staticmethod
@@ -1315,6 +1340,8 @@ class Window(Adw.ApplicationWindow):
         fresh = []
         omitted, runs = self.proxy.log_q.drain(LOG_DRAIN_PER_TICK)
         for (level, msg), count in runs:
+            if level in ("WARNING", "ERROR"):
+                self.problems_seen[diagnostics.classify(msg)] += count
             entry = ((level, msg) if self.settings["verbose"]
                      else friendly_format(level, msg))
             if entry is not None:
@@ -1329,6 +1356,8 @@ class Window(Adw.ApplicationWindow):
 
     def _log(self, level, text):
         self._drain_log()          # keep events in the order they happened
+        if level in ("WARNING", "ERROR"):
+            self.problems_seen[diagnostics.classify(text)] += 1
         self._add_entries([(level, text, 1)])
 
     def _add_entries(self, entries):
@@ -1338,8 +1367,6 @@ class Window(Adw.ApplicationWindow):
         replace = 0
         added = []
         for level, text, count in entries:
-            if level in ("WARNING", "ERROR"):
-                self.problems_seen[diagnostics.classify(text)] += count
             last = added[-1] if added else newest
             if last is not None and (last.level, last.text) == (level, text):
                 merged = LogEntry(level, text, last.count + count)
@@ -1430,13 +1457,26 @@ class Window(Adw.ApplicationWindow):
             + (f"  (×{e.count})" if e.count > 1 else "") for e in entries))
         self._toast(_("Log copied"))
 
-    def _copy_diagnostics(self, *_args):
+    def _diagnostic_report(self):
+        current = self._session_settings()
+        session = self.running_with or current
+        matches = None
+        if self.state == ON and self._system_proxy:
+            matches = not self._proxy_taken_over()
+        settings = dict(port=session.port, fragment=session.fragment, method=session.method,
+                        no_doh=not session.secure, dns_fallback=session.fallback)
         toolkit = (f"GTK {Gtk.get_major_version()}.{Gtk.get_minor_version()}, "
                    f"libadwaita {Adw.VERSION_S}")
-        self.get_clipboard().set(diagnostics.report(
-            self.settings, bool(self.doh_url), self.state == ON,
-            self.proxy.connections[1], self.problems_seen, toolkit,
-            len(learned.shared())))
+        active, total = self.proxy.connections
+        return diagnostics.report(
+            settings, bool(session.url), self.state == ON,
+            total, self.problems_seen, toolkit,
+            len(learned.shared()), matches=matches, pending=session != current,
+            active=active)
+
+    def _copy_diagnostics(self, *_args):
+        self._drain_log()
+        self.get_clipboard().set(self._diagnostic_report())
         self._toast(_("Diagnostics copied"))
 
     def _on_find(self):

@@ -6,6 +6,15 @@ for its history. The Linux application has been rebranded from SNIper to
 HelloShard; saved preferences and proxy recovery files retain their old paths
 to keep existing installations working.
 
+## 2.14.0 — 2026-12-20
+
+### Connection diagnostics
+
+- Find What Works shows HTTP status codes and explains access denials, rate limits and server errors. It no longer treats every HTTP response as a successful test.
+- Connection failures and rejected certificates now have more precise explanations. The test describes its system DNS comparison before you run it.
+- Copy diagnostics reports the active settings, pending restarts, connection counts and GNOME proxy status. Changing Detailed activity no longer changes how errors are counted.
+- HelloShard also detects when another app changes only the HTTPS proxy.
+
 ## 2.13.0 — 2026-12-20
 
 ### Crash recovery

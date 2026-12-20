@@ -122,7 +122,27 @@ def steps():
     assert dns.secure_dns_failures() == 0
     assert w.proxy.started_at == session and mode() == "'manual'"
 
+    # HTTPS can be changed independently of the HTTP proxy.
+    yield from until(lambda: not w._proxy_taken_over())
+    https = w._system_proxy[2]
+    original_host = https.get_string("host")
+    https.set_string("host", "other.test")
+    yield from until(w._proxy_taken_over)
+    report = w._diagnostic_report()
+    assert "GNOME HTTP/HTTPS proxy: changed" in report and "other.test" not in report
+    https.set_string("host", original_host)
+    yield from until(lambda: not w._proxy_taken_over())
+    for verbose in (True, False):
+        w.settings["verbose"] = verbose
+        w.proxy.log_q.put(("ERROR", "Could not connect to hidden.test:443 -> Connection refused"))
+        w._drain_log()
+    assert w.problems_seen["connection refused"] == 2
+    assert "hidden.test" not in w._diagnostic_report()
+
     w.set_frag.set_value(5)
+    report = w._diagnostic_report()
+    assert "Pending restart: yes" in report
+    assert f"piece size {w.running_with.fragment}" in report
     yield from until(lambda: banner(w) == _("Restart the proxy to use your new settings"))
     w._banner_action()
     yield from until(lambda: w.state == ui.ON and w.running_with.fragment == 5)
@@ -183,6 +203,16 @@ def steps():
     yield from until(lambda: ui.learned.shared().get("blocked.example")
                      == (ui.shaping.RECORDS, 0))
     assert not find_widget(dialog, ui.Gtk.Button, _("Use This Method")).get_visible()
+    # Never learn or suggest a method from a rate limit.
+    ui.finder.find = lambda name, *a, report=None, **k: [
+        (report(r), r)[1] for r in (ui.finder.Attempt(m, f, False, 0.1, "http", 429)
+                                    for m, f in ui.finder.candidates(True))]
+    entry.set_text("limited.test")
+    entry.emit("entry-activated")
+    title = _("Server replied with HTTP {status}").format(status=429)
+    yield from until(lambda: find_widget(dialog, ui.Gtk.Label, title) is not None)
+    assert not find_widget(dialog, ui.Gtk.Button, _("Use This Method")).get_visible()
+    assert ui.learned.shared().get("limited.test") is None
     dialog.close()
     yield from until(lambda: w.forget.get_sensitive())
     assert "1" in w.set_learned.get_subtitle()
@@ -261,7 +291,7 @@ def steps():
     # From Activity: the site a line is about, and the menu's action.
     assert w._site_in(ui.LogEntry("CONN", "→  news.example")) == "news.example"
     assert w._site_in(ui.LogEntry("CONN", "→  news.example:8443")) == "news.example"
-    assert w._site_in(ui.LogEntry("WARNING", "news.example: Name split was blocked, "
+    assert w._site_in(ui.LogEntry("WARNING", "news.example: Name split failed, "
                                              "trying Record split")) == "news.example"
     assert w._site_in(ui.LogEntry("OK", "Started — listening on port 1")) is None
     w.lookup_action("skip-site").activate(GLib.Variant("s", "news.example"))

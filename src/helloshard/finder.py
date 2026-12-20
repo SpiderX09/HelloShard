@@ -2,7 +2,7 @@
 
 Each attempt connects straight to the site, the way a browser would, and only
 counts as working when the TLS handshake completes with a valid certificate
-and the site answers an HTTP request. It sends nothing else anywhere.
+and the site returns HTTP 2xx or 3xx for HEAD /. Redirects are not followed.
 """
 from __future__ import annotations
 
@@ -18,14 +18,13 @@ from helloshard.dns import resolve_doh
 from helloshard.i18n import _
 from helloshard.shaping import PIECES, RECORDS, RECORDS_PIECES, SPLIT_NAME, describe, plan
 
-DIRECT = -1          # no splitting at all: tells whether the site is blocked
+DIRECT = -1          # configured DNS, no splitting
 ORDINARY = -2        # no splitting, and the network's own DNS: no HelloShard at all
 ATTEMPT_TIMEOUT = 8.0
 
 # What to try, and which working one to recommend first: the lightest.
 CANDIDATES = ((DIRECT, 0), (SPLIT_NAME, 2), (RECORDS, 2), (PIECES, 2),
               (RECORDS_PIECES, 2), (PIECES, 1))
-
 
 
 def candidates(use_doh):
@@ -48,6 +47,7 @@ def label(method, frag, use_doh=True):
 # Why an attempt failed, from most to least telling.
 DNS, UNREACHABLE, RESET, INTERCEPTED, TIMEOUT, TLS = (
     "dns", "unreachable", "reset", "intercepted", "timeout", "tls")
+REFUSED, INVALID_HTTP, HTTP = "refused", "invalid-http", "http"
 
 _HOSTNAME = re.compile(r"(?=.{1,253}$)([a-z0-9]([a-z0-9-]{0,61}[a-z0-9])?\.)+"
                        r"[a-z][a-z0-9-]{0,61}[a-z0-9]")
@@ -69,6 +69,7 @@ class Attempt:
     ok: bool
     seconds: float
     problem: str = ""
+    status: int = 0
 
     @property
     def label(self):
@@ -81,30 +82,63 @@ def _context():
     return context
 
 
+def _http_status(read):
+    """Only parse the status line. Bound the work even for many interim replies."""
+    pending = bytearray()
+    remaining = 16384
+    while remaining:
+        chunk = read(min(1024, remaining))
+        if not chunk:
+            break
+        pending.extend(chunk)
+        remaining -= len(chunk)
+        while b"\r\n" in pending:
+            line = pending.split(b"\r\n", 1)[0]
+            match = re.fullmatch(rb"HTTP/1\.[01] ([1-5][0-9]{2})(?: [^\r\n]*)?", line)
+            if not match:
+                return 0
+            status = int(match[1])
+            if status >= 200:
+                return status
+            # e.g. a 103 Early Hints block, possibly in the same TLS read.
+            end = pending.find(b"\r\n\r\n")
+            if end < 0:
+                break
+            del pending[:end + 4]
+    return 0
+
+
 def attempt(site, method, frag, address, port=443, context=None,
             timeout=ATTEMPT_TIMEOUT):
     """Try one method against an already resolved address."""
     began = time.monotonic()
     deadline = began + timeout
 
-    def result(ok, problem=""):
-        return Attempt(method, frag, ok, time.monotonic() - began, problem)
+    def result(ok, problem="", status=0):
+        return Attempt(method, frag, ok, time.monotonic() - began, problem, status)
 
     family = socket.AF_INET6 if ":" in address else socket.AF_INET
-    sock = socket.socket(family, socket.SOCK_STREAM)
     try:
-        sock.settimeout(timeout)
-        sock.setsockopt(socket.IPPROTO_TCP, socket.TCP_NODELAY, 1)
+        sock = socket.socket(family, socket.SOCK_STREAM)
+    except OSError:
+        return result(False, UNREACHABLE)
+    try:
         try:
+            sock.settimeout(timeout)
+            sock.setsockopt(socket.IPPROTO_TCP, socket.TCP_NODELAY, 1)
             sock.connect((address, port))
         except socket.timeout:
-            return result(False, UNREACHABLE)
+            return result(False, TIMEOUT)
+        except ConnectionRefusedError:
+            return result(False, REFUSED)
         except OSError:
             return result(False, UNREACHABLE)
 
         incoming, outgoing = ssl.MemoryBIO(), ssl.MemoryBIO()
-        tls = (context or _context()).wrap_bio(incoming, outgoing,
-                                               server_hostname=site)
+        try:
+            tls = (context or _context()).wrap_bio(incoming, outgoing, server_hostname=site)
+        except (OSError, ValueError):
+            return result(False, TLS)
         first = [True]
 
         def flush():
@@ -144,7 +178,7 @@ def attempt(site, method, frag, address, port=443, context=None,
             call(lambda: tls.write(f"HEAD / HTTP/1.1\r\nHost: {site}\r\n"
                                    "Connection: close\r\n\r\n".encode()))
             flush()
-            reply = call(lambda: tls.read(5))
+            status = _http_status(lambda size: call(lambda: tls.read(size)))
         except ssl.SSLCertVerificationError:
             return result(False, INTERCEPTED)
         except socket.timeout:
@@ -153,7 +187,9 @@ def attempt(site, method, frag, address, port=443, context=None,
             return result(False, RESET)
         except (ssl.SSLError, OSError):
             return result(False, TLS)
-        return result(reply.startswith(b"HTTP/"), "" if reply.startswith(b"HTTP/") else TLS)
+        if not status:
+            return result(False, INVALID_HTTP)
+        return result(status < 400, "" if status < 400 else HTTP, status)
     finally:
         sock.close()
 
@@ -196,29 +232,30 @@ def find(site, use_doh=True, doh_url=None, fallback=False, report=None,
 
 
 def verdict(results):
-    """(kind, attempt) summing up a finished search:
-
-    ('not-blocked', direct)  the site works without HelloShard's help
-    ('dns', direct)          only the network's DNS blocks it: HelloShard's
-                             secure DNS is enough, without any splitting
-    ('found', best)          a method gets through; best is the lightest
-    ('ip-blocked', None)     the site cannot be reached at all
-    ('intercepted', None)    the network answers in the site's place
-    ('no-luck', None)        nothing gets past this filter
-    """
+    """Summarize observations without inferring why a connection failed."""
     plain = {a.method: a for a in results if a.method < 0}
     direct, outside = plain[DIRECT], plain.get(ORDINARY)
     methods = [a for a in results if a.method >= 0]
+    # A valid HTTP refusal is not a transport failure. Do not teach
+    # Automatic to switch methods in response to an access policy.
+    for row in (direct, outside):
+        if row and row.status >= 400:
+            return HTTP, row
     if direct.ok:
         if outside is None or outside.ok:
-            return "not-blocked", direct
-        return "dns", direct
+            return "direct", direct
+        return "configured", direct
     working = [a for a in methods if a.ok]
     if working:
         return "found", working[0]
+    if outside and outside.ok:
+        return "ordinary-only", outside
+    for row in methods:
+        if row.status >= 400:
+            return HTTP, row
     problems = [a.problem for a in [direct] + methods]
-    if problems.count(UNREACHABLE) == len(problems):
-        return "ip-blocked", None
+    if all(p in (UNREACHABLE, REFUSED, TIMEOUT) for p in problems):
+        return "unreachable", None
     if INTERCEPTED in problems:
         return "intercepted", None
     return "no-luck", None

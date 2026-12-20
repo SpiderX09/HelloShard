@@ -89,7 +89,7 @@ def certificate(tmp_path_factory):
     return folder
 
 
-def _site(certificate, name=SITE, port=0):
+def _site(certificate, name=SITE, port=0, status=200):
     """A tiny HTTPS site. Returns its port."""
     context = ssl.create_default_context(ssl.Purpose.CLIENT_AUTH)
     context.load_cert_chain(certificate / f"{name}.pem", certificate / f"{name}.key")
@@ -99,7 +99,7 @@ def _site(certificate, name=SITE, port=0):
         try:
             with context.wrap_socket(raw, server_side=True) as conn:
                 conn.recv(4096)
-                conn.sendall(b"HTTP/1.1 200 OK\r\nContent-Length: 0\r\n\r\n")
+                conn.sendall(f"HTTP/1.1 {status} Test\r\nContent-Length: 0\r\n\r\n".encode())
         except OSError:
             pass
 
@@ -200,7 +200,7 @@ def test_a_filter_that_joins_records_is_reported_honestly(certificate):
 
 
 def test_an_open_site_needs_no_help(certificate):
-    assert finder.verdict(_search(certificate, _site(certificate)))[0] == "not-blocked"
+    assert finder.verdict(_search(certificate, _site(certificate)))[0] == "direct"
 
 
 def test_a_site_answered_by_someone_else_is_intercepted(certificate):
@@ -209,13 +209,14 @@ def test_a_site_answered_by_someone_else_is_intercepted(certificate):
     assert finder.verdict(results) == ("intercepted", None)
 
 
-def test_an_unreachable_site_is_probably_blocked_by_address():
+def test_a_refused_connection_is_unreachable():
     closed = socket.create_server(("127.0.0.1", 0))
     port = closed.getsockname()[1]
     closed.close()
     results = finder.find(SITE, port=port, resolve=lambda *a, **k: "127.0.0.1",
                           ordinary=lambda site: "127.0.0.1")
-    assert finder.verdict(results) == ("ip-blocked", None)
+    assert all(row.problem == "refused" for row in results)
+    assert finder.verdict(results) == ("unreachable", None)
 
 
 def test_a_site_blocked_only_at_the_networks_address_needs_no_splitting(certificate):
@@ -230,7 +231,7 @@ def test_a_site_blocked_only_at_the_networks_address_needs_no_splitting(certific
                           resolve=lambda *a, **k: "127.0.0.1",
                           ordinary=lambda site: "127.0.0.2")
     assert results[0].method == finder.ORDINARY and not results[0].ok
-    assert finder.verdict(results)[0] == "dns"
+    assert finder.verdict(results)[0] == "configured"
 
 
 def test_a_site_the_networks_dns_will_not_find_needs_no_splitting(certificate):
@@ -241,7 +242,7 @@ def test_a_site_the_networks_dns_will_not_find_needs_no_splitting(certificate):
     results = finder.find(SITE, port=_site(certificate), context=context,
                           resolve=lambda *a, **k: "127.0.0.1", ordinary=no_answer)
     assert results[0].problem == finder.DNS
-    assert finder.verdict(results)[0] == "dns"
+    assert finder.verdict(results)[0] == "configured"
 
 
 def test_without_secure_dns_the_route_without_helloshard_is_not_tried_twice():
@@ -319,7 +320,7 @@ def test_automatic_finds_and_remembers_the_way_past_a_record_filter(certificate,
     log = queue.Queue()
     assert _through_proxy(certificate, gate, memory, log)
     lines = _messages(log)
-    assert ("WARNING", "127.0.0.1: Name split was blocked, trying Record split") in lines
+    assert ("WARNING", "127.0.0.1: Name split failed, trying Record split") in lines
     assert ("INFO", "127.0.0.1: Record split gets through, remembered for this site") in lines
     assert memory.get("127.0.0.1") == (shaping.RECORDS, 0)
     # The next connection goes the remembered way straight away.
@@ -399,3 +400,47 @@ def test_sites_are_cleaned_up():
 def test_piece_size_matters_only_where_it_is_used():
     assert shaping.key(shaping.RECORDS, 2) == shaping.key(shaping.RECORDS, 7)
     assert shaping.key(shaping.PIECES, 2) != shaping.key(shaping.PIECES, 1)
+
+
+@pytest.mark.parametrize("status", [200, 301, 401, 403, 405, 429, 503])
+def test_https_status_is_reported_without_following_redirects(certificate, status):
+    results = _search(certificate, _site(certificate, status=status))
+    assert all(a.status == status and a.ok == (status < 400) for a in results)
+    kind, attempt = finder.verdict(results)
+    assert kind == ("direct" if status < 400 else "http")
+    assert attempt.status == status
+
+
+def test_split_status_and_interim_response():
+    parts = iter([b"HT", b"TP/1.1 103 Early Hints\r\nLink: </image>\r\n",
+                  b"\r\nHTTP/1.1 4", b"29 Too Many Requests\r\n"])
+    assert finder._http_status(lambda size: next(parts)) == 429
+
+
+def test_incomplete_and_malformed_status_do_not_pass():
+    for data in (b"HTTP/", b"HTTP/1.1 999 Bad\r\n", b"HTTP/1.1 2000\r\n", b"junk\r\n"):
+        parts = iter([data, b""])
+        assert finder._http_status(lambda size: next(parts)) == 0
+    assert finder._http_status(lambda size: b"x" * size) == 0
+
+
+def test_direct_denial_does_not_recommend_a_different_method():
+    direct = finder.Attempt(finder.DIRECT, 0, False, 0.1, "http", 403)
+    split = finder.Attempt(shaping.RECORDS, 2, True, 0.2, status=200)
+    assert finder.verdict([direct, split]) == ("http", direct)
+
+
+def test_only_ordinary_comparison_succeeds():
+    outside = finder.Attempt(finder.ORDINARY, 0, True, 0.1, status=200)
+    direct = finder.Attempt(finder.DIRECT, 0, False, 0.1, finder.TIMEOUT)
+    assert finder.verdict([outside, direct]) == ("ordinary-only", outside)
+
+
+def test_tls_setup_failure_is_reported(certificate):
+    class FailedContext:
+        def wrap_bio(self, *args, **kwargs):
+            raise ssl.SSLError("TLS setup failed")
+
+    result = finder.attempt(SITE, finder.DIRECT, 0, "127.0.0.1",
+                            _site(certificate), FailedContext())
+    assert not result.ok and result.problem == finder.TLS
