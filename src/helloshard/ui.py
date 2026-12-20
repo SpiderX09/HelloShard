@@ -914,6 +914,11 @@ class Window(Adw.ApplicationWindow):
                           "The comparison also asks your system DNS for the site name."))
         ask.add(site)
         results = Adw.PreferencesGroup(title=_("Methods"), visible=False)
+        progress = Gtk.Box(visible=False, focusable=True, halign=Gtk.Align.CENTER,
+                           css_classes=["test-progress"],
+                           accessible_role=Gtk.AccessibleRole.GROUP)
+        progress.append(Gtk.Label(label=_("Testing…")))
+        _name_control(progress, _("Testing…"))
         outcome_icon = Gtk.Image(pixel_size=32, valign=Gtk.Align.START)
         outcome_title = Gtk.Label(accessible_role=Gtk.AccessibleRole.STATUS,
                                   xalign=0, wrap=True, css_classes=["title-4"])
@@ -924,7 +929,9 @@ class Window(Adw.ApplicationWindow):
         words = Gtk.Box(orientation=Gtk.Orientation.VERTICAL, spacing=4, hexpand=True)
         for child in (outcome_title, outcome_text, use):
             words.append(child)
-        outcome = Gtk.Box(spacing=14, visible=False, css_classes=["card"])
+        outcome = Gtk.Box(spacing=14, visible=False, focusable=True,
+                          accessible_role=Gtk.AccessibleRole.GROUP,
+                          css_classes=["card", "test-result"])
         for side in ("top", "bottom", "start", "end"):
             getattr(outcome, f"set_margin_{side}")(0)
         inner = Gtk.Box(spacing=14, margin_top=14, margin_bottom=14,
@@ -935,7 +942,7 @@ class Window(Adw.ApplicationWindow):
 
         box = Gtk.Box(orientation=Gtk.Orientation.VERTICAL, spacing=18,
                       margin_top=12, margin_bottom=24, margin_start=18, margin_end=18)
-        for child in (ask, outcome, results):
+        for child in (ask, progress, outcome, results):
             box.append(child)
         if apps.available():
             box.append(Gtk.Label(
@@ -1017,7 +1024,12 @@ class Window(Adw.ApplicationWindow):
             for css in ("success", "warning"):
                 outcome_icon.remove_css_class(css)
             outcome_icon.add_css_class("success" if good else "warning")
+            _name_control(outcome, f"{title}. {text}" if text else title)
             outcome.set_visible(True)
+            # Keep the user's place if they navigated away while testing.
+            if self.get_focus() is progress:
+                outcome.grab_focus()
+            progress.set_visible(False)
 
         def run_test(*_args):
             name = finder.clean_site(site.get_text())
@@ -1029,6 +1041,8 @@ class Window(Adw.ApplicationWindow):
             site.set_text(name)
             state["search"] += 1
             search = state["search"]
+            progress.set_visible(True)
+            progress.grab_focus()
             test.set_sensitive(False)
             site.set_sensitive(False)
             outcome.set_visible(False)

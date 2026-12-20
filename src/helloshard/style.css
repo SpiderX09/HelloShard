@@ -18,6 +18,10 @@
 .power.on:hover { background-image: linear-gradient(150deg, #8681d6, #666cb8); }
 .stat { padding: 14px 8px; }
 .log-row { padding: 8px 14px; }
+.test-progress:focus-visible, .test-result:focus-visible {
+  outline: 2px solid @window_fg_color;
+  outline-offset: 3px;
+}
 .power:focus-visible {
   outline: 3px solid @window_fg_color;
   outline-offset: 5px;
