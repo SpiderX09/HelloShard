@@ -23,7 +23,8 @@ from helloshard import (  # noqa: E402
     apps, autostart, diagnostics, finder, learned, shaping, skiplist, updates)
 from helloshard import i18n  # noqa: E402
 from helloshard.i18n import _, ngettext  # noqa: E402
-from helloshard.dns import clear_caches, secure_dns_failures, validate_custom_doh_url  # noqa: E402
+from helloshard.dns import (  # noqa: E402
+    clear_caches, resolver_authority, secure_dns_failures, validate_custom_doh_url)
 from helloshard.linuxprefs import (  # noqa: E402
     load_custom_doh_url, save_custom_doh_url, save_language)
 from helloshard.linuxproxy import acquire_app_lock  # noqa: E402
@@ -792,7 +793,7 @@ class Window(Adw.ApplicationWindow):
     def _updates_row():
         # Flathub brings updates itself, through GNOME Software.
         return Adw.SwitchRow(title=_("Check for updates"),
-                             subtitle=_("Asks GitHub once a day for the latest version"),
+                             subtitle=_("Checks GitHub at startup and every 24 hours while running"),
                              visible=not updates.from_flathub())
 
     def _login_changed(self, row, *_args):
@@ -1212,7 +1213,7 @@ class Window(Adw.ApplicationWindow):
         self.row_dns.set_subtitle(
             _("System DNS") if not secure
             else _("Secure, {resolver}").format(
-                resolver=url.split("/")[2] if url.count("/") >= 2 else _("custom")) if url
+                resolver=resolver_authority(url) or _("custom")) if url
             else _("Secure, ordinary DNS as backup") if fallback else _("Secure"))
         self._refresh_banner()
 

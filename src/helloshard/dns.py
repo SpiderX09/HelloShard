@@ -595,7 +595,7 @@ def validate_custom_doh_url(url):
         raise ValueError(_("The address cannot contain spaces"))
     parsed = urlsplit(value)
     if (parsed.scheme.lower() != "https" or not parsed.hostname
-            or parsed.username or parsed.password or parsed.fragment):
+            or parsed.username is not None or parsed.fragment):
         raise ValueError(_("Use an https:// address, for example "
                            "https://dns.nextdns.io/PROFILE_ID"))
     try:
@@ -607,6 +607,15 @@ def validate_custom_doh_url(url):
     except UnicodeEncodeError as exc:
         raise ValueError(_("The address can only use plain ASCII characters")) from exc
     return value
+
+
+def resolver_authority(url):
+    """Show only a validated resolver authority, including any explicit port."""
+    try:
+        endpoint = validate_custom_doh_url(url)
+    except ValueError:
+        return None
+    return urlsplit(endpoint).netloc if endpoint else None
 
 
 def _doh_lookup(hostname, qtype_name, qtype_num, log_q, deadline=None,
@@ -661,6 +670,9 @@ def _doh_lookup(hostname, qtype_name, qtype_num, log_q, deadline=None,
         servers.sort(key=lambda entry: _doh_demoted(entry[0]))
 
     for srv, server_host, port, tls_hostname, host_header, path in servers:
+        # Endpoint paths and queries identify profiles. Keep them in the
+        # transport and cache keys, outside Activity and its clipboard export.
+        display = "custom resolver" if custom_doh_url else srv
         try:
             if _is_ip(server_host) and _skip_unroutable(server_host):
                 continue
@@ -688,7 +700,7 @@ def _doh_lookup(hostname, qtype_name, qtype_num, log_q, deadline=None,
             )
             if status != 200 or len(body) < 12:
                 log_q.put(("DEBUG",
-                           f"DoH  {srv} returned HTTP {status} for {hostname}"))
+                           f"DoH  {display} returned HTTP {status} for {hostname}"))
                 _doh_mark(srv, False)
                 continue
             outcome, data = _parse_dns_response(body, tid, qtype_num, pkt[12:], True)
@@ -696,7 +708,7 @@ def _doh_lookup(hostname, qtype_name, qtype_num, log_q, deadline=None,
             if outcome == _DNS_OK:
                 ip, ttl = data
                 log_q.put(("DEBUG",
-                           f"DoH  {hostname} {qtype_name} -> {ip}  [{srv}]"))
+                           f"DoH  {hostname} {qtype_name} -> {ip}  [{display}]"))
                 _note_doh(True)
                 return _DNS_OK, (ip, max(int(ttl), 30))
             if outcome == _DNS_NXDOMAIN or outcome == _DNS_NODATA:
@@ -705,7 +717,7 @@ def _doh_lookup(hostname, qtype_name, qtype_num, log_q, deadline=None,
                 label = "NXDOMAIN" if outcome == _DNS_NXDOMAIN else "NODATA"
                 log_q.put(("DEBUG",
                            f"DoH  {hostname} {qtype_name}: {label} "
-                           f"(authoritative)  [{srv}]"))
+                           f"(authoritative)  [{display}]"))
                 _note_doh(True)
                 return outcome, data
             continue  # transport-level failure from this server — try next
@@ -717,12 +729,12 @@ def _doh_lookup(hostname, qtype_name, qtype_num, log_q, deadline=None,
             cert_failures += 1
             _doh_mark(srv, False)
             log_q.put(("DEBUG",
-                       f"DoH  {srv}: certificate verification failed: {e}"))
+                       f"DoH  {display}: certificate verification failed"))
             last_err = e
         except Exception as e:
             log_q.put(("DEBUG",
-                       f"DoH  {srv} failed for {hostname} ({qtype_name}): "
-                       f"{type(e).__name__}: {e}"))
+                       f"DoH  {display} failed for {hostname} ({qtype_name}): "
+                       f"{type(e).__name__}"))
             _doh_mark(srv, False)
             last_err = e
     if last_err is not None:
@@ -734,7 +746,7 @@ def _doh_lookup(hostname, qtype_name, qtype_num, log_q, deadline=None,
         else:
             log_q.put(("DEBUG",
                        f"All DoH servers exhausted for {hostname} "
-                       f"({qtype_name}): {last_err}"))
+                       f"({qtype_name}): {type(last_err).__name__}"))
     if not optional:
         _note_doh(False)
     return _DNS_TRANSPORT_FAIL, None

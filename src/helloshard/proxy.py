@@ -460,6 +460,9 @@ def _split_host_port(authority, default_port):
     brackets stripped so the bare address reaches the resolver, which rejects
     the bracketed form.
     """
+    # User information and URL suffixes do not belong in a proxy authority.
+    if any(c in authority for c in "@/?#"):
+        return None
     if authority.startswith("["):
         end = authority.find("]")
         if end == -1:
@@ -538,7 +541,7 @@ def handle_http(client, method, url, headers, use_doh, log_q, doh_url=None, fall
                 version="HTTP/1.1", track=None):
     target = _http_target(url)
     if target is None:
-        log_q.put(("ERROR", f"Bad port in URL: {url[:80]}"))
+        log_q.put(("ERROR", "Bad port in URL: invalid request target"))
         try: client.sendall(b"HTTP/1.1 400 Bad Request\r\nContent-Length: 0\r\nConnection: close\r\n\r\n")
         except OSError: pass
         return
@@ -665,7 +668,12 @@ def handle_client(client, use_doh, frag, log_q, listen_port=None, doh_url=None, 
             if _is_own_port(target[0], target[1], listen_port):
                 _refuse_loop(client, log_q)
                 return
-            log_q.put(("INFO", f"{method}  {url[:80]}"))
+            # Never queue paths or query strings, even for detailed Activity.
+            host, port, _path = target
+            authority = f"[{host}]" if ":" in host else host
+            if port != 80:
+                authority += f":{port}"
+            log_q.put(("INFO", f"{method}  http://{authority}"))
             handle_http(client, method, url, rh + body, use_doh, log_q,
                         doh_url=doh_url, fallback=fallback, version=version, track=track)
     except Exception as e:

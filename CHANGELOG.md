@@ -6,6 +6,14 @@ for its history. The Linux application has been rebranded from SNIper to
 HelloShard; saved preferences and proxy recovery files retain their old paths
 to keep existing installations working.
 
+## 2.16.0 — 2026-12-20
+
+- Activity omits HTTP request paths and queries and custom DNS profile URLs,
+  including in detailed logs and copied entries. Site names can still appear.
+- Home shows the resolver host and optional port without profile parameters.
+- The proxy rejects destinations containing embedded credentials.
+- Settings and the guide explain when GitHub update checks run.
+
 ## 2.15.1 — 2026-12-20
 
 - Find What Works gives keyboard focus to the progress message and then
