@@ -66,6 +66,8 @@ Press **Site Still Blocked?** on Home, or **Find what works** in Settings. Enter
 
 **DNS privacy.** With Secure DNS on, this manual comparison also asks the system resolver for the site name to test **Without HelloShard**. That lookup can be visible to the network even when ordinary DNS fallback is off. Normal proxy traffic keeps its existing DNS policy.
 
+Press **Ctrl+T** to open the test with the keyboard. Enter a site and press **Enter**. Focus moves from the progress message to the result unless you move away during the test. Press **Tab** to review the available actions and individual methods.
+
 Each row shows the HTTP status and elapsed time, or the connection error. A 2xx response or 3xx redirect confirms a reply to this request. If a splitting method is needed, HelloShard recommends the first successful method in its preference order. Automatic can remember it. A refusal on the direct tests does not trigger a method change.
 
 | Result | What to try |
@@ -244,7 +246,7 @@ When you change interface text in the code, run `python3 packaging/translations.
 ## Making a release
 
 1. Set the new version in `src/helloshard/__init__.py`, `packaging/debian/control`, the README's install steps, `CHANGELOG.md` and the releases in `packaging/io.github.SpiderX09.HelloShard.metainfo.xml`.
-2. Once the change is on `main` and its tests pass, push a tag: `git tag v2.15.0 && git push origin v2.15.0`.
+2. Once the change is on `main` and its tests pass, push a tag: `git tag v2.15.1 && git push origin v2.15.1`.
 
 GitHub then tests it, builds the package and the Flatpak, publishes the release and updates the apt repository. The repository lives in a release named `apt`, a prerelease that is never marked latest, because networks that block GitHub Pages usually still allow GitHub release downloads. A copy also goes to GitHub Pages for 2.2.0, which pointed there. The repository is signed with the key in the `APT_SIGNING_KEY` secret. Its public half is `packaging/apt/helloshard-archive-keyring.asc`, which the package installs, and the release fails if the two do not match.
 

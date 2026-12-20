@@ -93,6 +93,11 @@
     <control>touch</control>
   </supports>
   <releases>
+    <release version="2.15.1" date="2026-12-20">
+      <description>
+        <p>Find What Works makes test progress and results accessible by keyboard and readable with Orca.</p>
+      </description>
+    </release>
     <release version="2.15.0" date="2026-12-20">
       <description>
         <p>Discover keyboard shortcuts in the main menu. Controls have clearer accessible names and the layout adapts to larger text in narrow windows.</p>

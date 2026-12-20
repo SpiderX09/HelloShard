@@ -6,6 +6,12 @@ for its history. The Linux application has been rebranded from SNIper to
 HelloShard; saved preferences and proxy recovery files retain their old paths
 to keep existing installations working.
 
+## 2.15.1 — 2026-12-20
+
+- Find What Works gives keyboard focus to the progress message and then
+  the result, so Orca can read the verdict and explanation. If you move
+  focus during a test, it stays where you put it.
+
 ## 2.15.0 — 2026-12-20
 
 - Open **Keyboard Shortcuts** from the main menu or press Ctrl+? or Ctrl+/.

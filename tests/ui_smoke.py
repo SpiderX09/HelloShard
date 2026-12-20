@@ -210,6 +210,10 @@ def steps():
     use = find_widget(dialog, ui.Gtk.Button, _("Use This Method"))
     yield from until(lambda: use.get_visible())
     assert entry.get_text() == "blocked.example"
+    result = w.get_focus()
+    assert result and result.has_css_class("test-result")
+    assert ui.Gtk.test_accessible_has_property(result, ui.Gtk.AccessibleProperty.LABEL)
+    assert use.is_ancestor(result)
     use.emit("clicked")
     yield from until(lambda: w.state == ui.ON
                      and w.running_with.method == ui.shaping.SPLIT_NAME)
@@ -239,10 +243,15 @@ def steps():
                                     for m, f in ui.finder.candidates(True))]
     entry.set_text("limited.test")
     entry.emit("entry-activated")
+    assert w.get_focus().has_css_class("test-progress")
+    assert w.child_focus(ui.Gtk.DirectionType.TAB_FORWARD)
+    moved_to = w.get_focus()
+    assert moved_to and not moved_to.has_css_class("test-progress")
     title = _("Server replied with HTTP {status}").format(status=429)
     yield from until(lambda: find_widget(dialog, ui.Gtk.Label, title) is not None)
     assert not find_widget(dialog, ui.Gtk.Button, _("Use This Method")).get_visible()
     assert ui.learned.shared().get("limited.test") is None
+    assert w.get_focus() is moved_to
     dialog.close()
     yield from until(lambda: w.forget.get_sensitive())
     assert "1" in w.set_learned.get_subtitle()
