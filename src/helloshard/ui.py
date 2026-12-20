@@ -62,6 +62,20 @@ _LEVEL_ICONS = {
 _DEFAULT_ICON = ("dialog-information-symbolic", "dim-label")
 
 
+def _name_control(widget, name=None):
+    """Give icon controls a name independent of hover help."""
+    widget.update_property([Gtk.AccessibleProperty.LABEL], [name or widget.get_tooltip_text()])
+    return widget
+
+
+def _pill(title, **kwargs):
+    """A translated action must fit even when another page is visible."""
+    label = Gtk.Label(label=title, wrap=True, justify=Gtk.Justification.CENTER,
+                      wrap_mode=Pango.WrapMode.WORD_CHAR)
+    return _name_control(Gtk.Button(child=label, halign=Gtk.Align.CENTER,
+                                    css_classes=["pill"], **kwargs), title)
+
+
 def format_uptime(seconds):
     minutes, secs = divmod(int(seconds), 60)
     hours, minutes = divmod(minutes, 60)
@@ -157,10 +171,12 @@ class Window(Adw.ApplicationWindow):
         header = Adw.HeaderBar(title_widget=switcher)
         menu = Gio.Menu()
         menu.append(_("Keep Running in Background"), "win.hide")
+        menu.append(_("Keyboard Shortcuts"), "win.shortcuts")
         menu.append(_("About HelloShard"), "app.about")
         menu.append(_("Quit"), "app.quit")
-        header.pack_end(Gtk.MenuButton(icon_name="open-menu-symbolic", primary=True,
-                                       menu_model=menu, tooltip_text=_("Main Menu")))
+        menu_button = Gtk.MenuButton(icon_name="open-menu-symbolic", primary=True,
+                                     menu_model=menu, tooltip_text=_("Main Menu"))
+        header.pack_end(_name_control(menu_button))
 
         self.banner = Adw.Banner()
         self.banner.connect("button-clicked", lambda *_args: self._banner_action())
@@ -181,14 +197,19 @@ class Window(Adw.ApplicationWindow):
         self.narrow_below = max(NARROW_BELOW, names + HEADER_EXTRAS)
         narrow = Adw.Breakpoint.new(Adw.BreakpointCondition.parse(
             f"max-width: {self.narrow_below}px"))
-        narrow.connect("apply", lambda *_args: (header.set_title_widget(narrow_title),
-                                            bottom.set_reveal(True)))
-        narrow.connect("unapply", lambda *_args: (header.set_title_widget(switcher),
-                                              bottom.set_reveal(False)))
+
+        def compact(enabled):
+            header.set_title_widget(narrow_title if enabled else switcher)
+            bottom.set_reveal(enabled)
+            self._compact_stats(enabled)
+
+        narrow.connect("apply", lambda *_args: compact(True))
+        narrow.connect("unapply", lambda *_args: compact(False))
         self.add_breakpoint(narrow)
 
         for name, handler in (("toggle", self._on_toggle), ("find", self._on_find),
                               ("find-what-works", self.find_what_works),
+                              ("shortcuts", self._show_shortcuts),
                               ("hide", lambda: self.set_visible(False))):
             action = Gio.SimpleAction.new(name, None)
             action.connect("activate", lambda _a, _p, h=handler: h())
@@ -200,6 +221,36 @@ class Window(Adw.ApplicationWindow):
         page.connect("activate",
                      lambda _a, p: self.stack.set_visible_child_name(p.get_string()))
         self.add_action(page)
+
+    def _show_shortcuts(self):
+        if self.get_visible_dialog() is not None:
+            return
+        group = Adw.PreferencesGroup()
+        for action, title in (
+                ("win.toggle", _("Turn proxy on or off")),
+                ("win.find", _("Search activity")),
+                ("win.find-what-works", _("Find What Works")),
+                ("win.page::home", _("Home")),
+                ("win.page::activity", _("Activity")),
+                ("win.page::settings", _("Settings")),
+                ("win.shortcuts", _("Keyboard Shortcuts")),
+                ("window.close", _("Close window")),
+                ("app.quit", _("Quit"))):
+            keys = self.get_application().get_accels_for_action(action)
+            if keys:
+                valid, key, mods = Gtk.accelerator_parse(keys[0])
+                if valid:
+                    row = Adw.ActionRow(title=title)
+                    row.add_suffix(Gtk.Label(label=Gtk.accelerator_get_label(key, mods),
+                                            css_classes=["numeric"]))
+                    group.add(row)
+        page = Adw.PreferencesPage()
+        page.add(group)
+        view = Adw.ToolbarView(content=page)
+        view.add_top_bar(Adw.HeaderBar())
+        dialog = Adw.Dialog(title=_("Keyboard Shortcuts"), child=view,
+                            content_width=420, content_height=580)
+        dialog.present(self)
 
     def _build_home(self):
         self.power_icon = Gtk.Image(icon_name="system-shutdown-symbolic")
@@ -213,8 +264,10 @@ class Window(Adw.ApplicationWindow):
                                 action_name="win.toggle", margin_top=32,
                                 margin_bottom=32, css_classes=["power"])
 
-        self.status_title = Gtk.Label(css_classes=["title-1"])
-        self.status_text = Gtk.Label(css_classes=["dim-label"], wrap=True,
+        self.status_title = Gtk.Label(accessible_role=Gtk.AccessibleRole.STATUS,
+                                      css_classes=["title-1"], wrap=True,
+                                      justify=Gtk.Justification.CENTER, wrap_mode=Pango.WrapMode.WORD_CHAR)
+        self.status_text = Gtk.Label(wrap=True,
                                      justify=Gtk.Justification.CENTER)
         hero = Gtk.Box(orientation=Gtk.Orientation.VERTICAL, spacing=6)
         hero.append(self.power)
@@ -234,14 +287,13 @@ class Window(Adw.ApplicationWindow):
         copy = Gtk.Button(icon_name="edit-copy-symbolic", valign=Gtk.Align.CENTER,
                           tooltip_text=_("Copy Address"), css_classes=["flat"])
         copy.connect("clicked", self._copy_address)
-        self.row_address.add_suffix(copy)
+        self.row_address.add_suffix(_name_control(copy))
         self.row_dns = self._link_row(_("DNS"))
         self.row_frag = self._link_row(_("Method"))
         for row in (self.row_address, self.row_dns, self.row_frag):
             details.add(row)
 
-        find = Gtk.Button(label=_("Site Still Blocked?"), halign=Gtk.Align.CENTER,
-                          action_name="win.find-what-works", css_classes=["pill"])
+        find = _pill(_("Site Still Blocked?"), action_name="win.find-what-works")
 
         box = Gtk.Box(orientation=Gtk.Orientation.VERTICAL, spacing=24,
                       margin_top=12, margin_bottom=24, margin_start=16, margin_end=16)
@@ -252,13 +304,25 @@ class Window(Adw.ApplicationWindow):
 
     @staticmethod
     def _stat(parent, caption):
-        value = Gtk.Label(css_classes=["title-2", "numeric"])
+        value = Gtk.Label(css_classes=["title-2", "numeric"], wrap=True,
+                          wrap_mode=Pango.WrapMode.CHAR)
         card = Gtk.Box(orientation=Gtk.Orientation.VERTICAL, spacing=2,
                        css_classes=["card", "stat"])
         card.append(value)
-        card.append(Gtk.Label(label=caption, css_classes=["caption", "dim-label"]))
+        card.append(Gtk.Label(label=caption, wrap=True, wrap_mode=Pango.WrapMode.WORD_CHAR,
+                              justify=Gtk.Justification.CENTER, css_classes=["caption"]))
         parent.append(card)
         return value
+
+    def _compact_stats(self, compact):
+        horizontal, vertical = Gtk.Orientation.HORIZONTAL, Gtk.Orientation.VERTICAL
+        self.stats.get_child().set_orientation(vertical if compact else horizontal)
+        for value in (self.stat_uptime, self.stat_active, self.stat_total):
+            card = value.get_parent()
+            card.set_orientation(horizontal if compact else vertical)
+            card.set_spacing(12 if compact else 2)
+            value.set_hexpand(compact)
+            value.set_xalign(0 if compact else 0.5)
 
     @staticmethod
     def _link_row(title):
@@ -283,6 +347,7 @@ class Window(Adw.ApplicationWindow):
         listing.update_property([Gtk.AccessibleProperty.LABEL], [_("Activity log")])
 
         self.search = Gtk.SearchEntry(placeholder_text=_("Search activity"), hexpand=True)
+        _name_control(self.search, _("Search activity"))
         self.search.connect("search-changed", lambda *_args: self._refilter())
         self.problems = Gtk.ToggleButton(icon_name="dialog-warning-symbolic",
                                          tooltip_text=_("Show Only Problems"))
@@ -292,8 +357,9 @@ class Window(Adw.ApplicationWindow):
         clear = Gtk.Button(icon_name="user-trash-symbolic", tooltip_text=_("Clear Log"))
         clear.connect("clicked", lambda *_args: self.log.remove_all())
         tools = Gtk.Box(spacing=6)
-        for widget in (self.search, self.problems, copy, clear):
-            tools.append(widget)
+        tools.append(self.search)
+        for widget in (self.problems, copy, clear):
+            tools.append(_name_control(widget))
 
         self.log_empty = Adw.StatusPage(icon_name="view-list-symbolic", vexpand=True)
         self.log_pages = Gtk.Stack(vexpand=True)
@@ -318,7 +384,7 @@ class Window(Adw.ApplicationWindow):
                                 subtitle=_("Test a blocked site with every method"))
         finding.add_suffix(Gtk.Image(icon_name="go-next-symbolic"))
         self.set_method = Adw.ComboRow(
-            title=_("Method"),
+            title=_("Method"), use_subtitle=True,
             model=Gtk.StringList.new([shaping.title(m) for m in range(len(shaping.METHODS))]))
         self.set_frag = Adw.SpinRow.new_with_range(FRAGMENT_MIN, FRAGMENT_MAX, 1)
         self.set_frag.set_title(_("Piece size"))
@@ -331,6 +397,12 @@ class Window(Adw.ApplicationWindow):
         learned.shared().listen(lambda: GLib.idle_add(self._refresh_learned))
         group.add(finding)
         group.add(self.set_method)
+        self.method_note = Gtk.Label(xalign=0, wrap=True, margin_top=8, margin_start=12,
+                                     css_classes=["caption"])
+        group.add(self.method_note)
+        page.add(group)
+
+        group = Adw.PreferencesGroup()
         group.add(self.set_learned)
         self.set_port = Adw.SpinRow.new_with_range(PORT_MIN, PORT_MAX, 1)
         self.set_port.set_title(_("Port"))
@@ -365,9 +437,13 @@ class Window(Adw.ApplicationWindow):
         self.set_login = self._login_row()
         self.set_updates = self._updates_row()
         self.set_language = self._language_row()
-        group.add(self.set_language)
         group.add(self.set_login)
         group.add(self.set_updates)
+        group.add(self.set_language)
+        self.language_note = Gtk.Label(label=_("Used when HelloShard opens again"),
+                                       xalign=0, wrap=True, visible=False, margin_top=8,
+                                       margin_start=12, css_classes=["caption"])
+        group.add(self.language_note)
         page.add(group)
 
         group = Adw.PreferencesGroup(title=_("Troubleshooting"))
@@ -381,13 +457,12 @@ class Window(Adw.ApplicationWindow):
         report = Adw.ActionRow(title=_("Copy diagnostics"), activatable_widget=copy,
                                subtitle=_("Details for a bug report, without any "
                                           "sites you visited"))
-        report.add_suffix(copy)
+        report.add_suffix(_name_control(copy))
         group.add(report)
         page.add(group)
 
         group = Adw.PreferencesGroup()
-        reset = Gtk.Button(label=_("Reset to Defaults"), halign=Gtk.Align.CENTER,
-                           css_classes=["pill"])
+        reset = _pill(_("Reset to Defaults"))
         reset.connect("clicked", lambda *_args: self._reset_settings())
         group.add(reset)
         page.add(group)
@@ -405,7 +480,7 @@ class Window(Adw.ApplicationWindow):
         self.languages = [""] + i18n.available()
         names = [_("Same as the system")] + [i18n.NAMES.get(code, code)
                                               for code in self.languages[1:]]
-        row = Adw.ComboRow(title=_("Language"), model=Gtk.StringList.new(names))
+        row = Adw.ComboRow(title=_("Language"), use_subtitle=True, model=Gtk.StringList.new(names))
         self._language_shown = i18n.chosen_language()
         row.set_selected(self.languages.index(self._language_shown))
         row.connect("notify::selected", self._on_language)
@@ -418,10 +493,9 @@ class Window(Adw.ApplicationWindow):
         except OSError as exc:
             self._toast(_("Could not save the language: {reason}").format(reason=exc.strerror))
             return
+        self.language_note.set_visible(language != self._language_shown)
         if language == self._language_shown:
-            row.set_subtitle("")
             return
-        row.set_subtitle(_("Used when HelloShard opens again"))
         toast = Adw.Toast(title=_("The new language is used when HelloShard opens again"),
                           button_label=_("Restart Now"), timeout=8)
         toast.connect("button-clicked", lambda *_args: self.restart_app())
@@ -607,6 +681,7 @@ class Window(Adw.ApplicationWindow):
             start = Gtk.Button(icon_name="media-playback-start-symbolic",
                                valign=Gtk.Align.CENTER, css_classes=["flat"],
                                tooltip_text=_("Open Through HelloShard"))
+            _name_control(start, _("Open {app} through HelloShard").format(app=launcher.name))
             start.connect("clicked", lambda *_args: self._open_added(launcher))
             row.add_suffix(start)
         chromium = Adw.SwitchRow(
@@ -620,6 +695,7 @@ class Window(Adw.ApplicationWindow):
         remove = Adw.ActionRow(title=_("Remove from your apps menu"))
         button = Gtk.Button(label=_("Remove"), valign=Gtk.Align.CENTER,
                             css_classes=["destructive-action"])
+        _name_control(button, _("Remove {app} from your apps menu").format(app=launcher.name))
         button.connect("clicked", lambda *_args: self._remove_app(launcher))
         remove.add_suffix(button)
         remove.set_activatable_widget(button)
@@ -636,6 +712,7 @@ class Window(Adw.ApplicationWindow):
              and info.get_id() not in taken),
             key=lambda info: info.get_display_name().casefold())
         search = Gtk.SearchEntry(placeholder_text=_("Search apps"), hexpand=True)
+        _name_control(search, _("Search apps"))
         listbox = Gtk.ListBox(css_classes=["boxed-list"],
                               selection_mode=Gtk.SelectionMode.NONE, valign=Gtk.Align.START)
         for info in choices:
@@ -838,7 +915,8 @@ class Window(Adw.ApplicationWindow):
         ask.add(site)
         results = Adw.PreferencesGroup(title=_("Methods"), visible=False)
         outcome_icon = Gtk.Image(pixel_size=32, valign=Gtk.Align.START)
-        outcome_title = Gtk.Label(xalign=0, wrap=True, css_classes=["title-4"])
+        outcome_title = Gtk.Label(accessible_role=Gtk.AccessibleRole.STATUS,
+                                  xalign=0, wrap=True, css_classes=["title-4"])
         outcome_text = Gtk.Label(xalign=0, wrap=True)
         use = Gtk.Button(label=_("Use This Method"), halign=Gtk.Align.START,
                          visible=False, margin_top=6,
@@ -1102,7 +1180,7 @@ class Window(Adw.ApplicationWindow):
         self.set_fallback.set_sensitive(secure and not self.doh_url)
         method = self.settings["method"]
         self.set_frag.set_visible(method in shaping.SHOWS_PIECE_SIZE)
-        self.set_method.set_subtitle(shaping.explanation(method))
+        self.method_note.set_label(shaping.explanation(method))
         self.set_learned.set_visible(method == shaping.AUTO)
         self._refresh_learned()
         self._apply_skip()
@@ -1135,13 +1213,15 @@ class Window(Adw.ApplicationWindow):
         (self.power.add_css_class if state == ON
          else self.power.remove_css_class)("on")
         label = _("Stop Proxy") if state == ON else _("Start Proxy")
-        self.power.update_property([Gtk.AccessibleProperty.LABEL], [label])
         title, text = {
             OFF: (_("Proxy is off"), _("Apps connect directly. Press the button to start.")),
             STARTING: (_("Starting…"), _("Pointing GNOME at HelloShard")),
             ON: (_("Proxy is on"), _("Apps that use the system proxy go through HelloShard")),
             STOPPING: (_("Stopping…"), _("Restoring your proxy settings")),
         }[state]
+        _name_control(self.power, title if busy else label)
+        self.power.set_tooltip_text(title if busy else label)
+        self.power.update_state([Gtk.AccessibleState.BUSY], [busy])
         self.status_title.set_label(title)
         self.status_text.set_label(text)
         show = getattr(self.get_application(), "show_proxy_state", None)
@@ -1235,8 +1315,7 @@ class Window(Adw.ApplicationWindow):
             banner = (_("Your proxy settings could not be restored, so apps may be "
                         "offline"), _("Try Again"), self.stop)
         elif self.state == ON and self._proxy_taken_over():
-            banner = (_("The system proxy was changed outside HelloShard, so apps "
-                        "are not using it"), _("Use HelloShard"), self._restart)
+            banner = (_("GNOME proxy settings changed"), _("Use HelloShard"), self._restart)
         elif (self.state == ON and self.running_with != self._session_settings()
               and not (self.doh_url and not self.settings["no_doh"]
                        and self._url_error())):
@@ -1258,6 +1337,7 @@ class Window(Adw.ApplicationWindow):
             self.banner.set_revealed(False)
             return
         title, button, self._banner_action = banner
+        self.banner.set_tooltip_text(title)
         self.banner.set_title(title)
         self.banner.set_button_label(button)
         self.banner.set_revealed(True)
@@ -1420,12 +1500,15 @@ class Window(Adw.ApplicationWindow):
             row.append(widget)
         item.set_child(row)
         item.set_activatable(False)
-        item.set_focusable(False)
+        item.set_focusable(True)
 
     @staticmethod
     def _bind_log_row(_factory, item):
         row, entry = item.get_child(), item.get_item()
         icon, style = _LEVEL_ICONS.get(entry.level, _DEFAULT_ICON)
+        severity = {"WARNING": _("Warning"), "ERROR": _("Error")}.get(entry.level)
+        item.set_accessible_label(", ".join(part for part in (
+            severity, entry.text, f"×{entry.count}" if entry.count > 1 else "", entry.time) if part))
         row.icon.set_from_icon_name(icon)
         row.icon.set_css_classes([style])
         row.text.set_label(entry.text.removeprefix("→").strip())
@@ -1434,6 +1517,7 @@ class Window(Adw.ApplicationWindow):
         site = Window._site_in(entry)
         row.more.set_visible(site is not None)
         if site is not None:
+            _name_control(row.more, _("More options for {site}").format(site=site))
             menu = Gio.Menu()
             item = Gio.MenuItem.new(_("Skip HelloShard for {site}").format(site=site), None)
             item.set_action_and_target_value("win.skip-site", GLib.Variant("s", site))
@@ -1553,6 +1637,7 @@ class HelloShardApp(Adw.Application):
         proxy = Gio.SimpleAction.new_stateful("proxy", None, GLib.Variant("b", False))
         proxy.connect("change-state", self._on_proxy_change)
         self.add_action(proxy)
+        self.set_accels_for_action("win.shortcuts", ["<Control>question", "<Control>slash"])
         self.set_accels_for_action("win.toggle", ["<Control>p"])
         self.set_accels_for_action("win.find", ["<Control>f"])
         self.set_accels_for_action("win.find-what-works", ["<Control>t"])

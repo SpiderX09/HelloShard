@@ -93,6 +93,11 @@
     <control>touch</control>
   </supports>
   <releases>
+    <release version="2.15.0" date="2026-12-20">
+      <description>
+        <p>Discover keyboard shortcuts in the main menu. Controls have clearer accessible names and the layout adapts to larger text in narrow windows.</p>
+      </description>
+    </release>
     <release version="2.14.0" date="2026-12-20">
       <description>
         <p>Find What Works shows HTTP responses and connection errors. Diagnostics include active settings and changes to the GNOME HTTPS proxy.</p>
