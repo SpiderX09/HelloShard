@@ -82,6 +82,25 @@ def steps():
     yield from until(lambda: ui.load_linux_settings()
                      and ui.load_linux_settings()["welcomed"])
 
+    # Repeats merge across UI ticks and count individually in diagnostics.
+    warning = ("WARNING", "Repeated test warning")
+    previous = sum(w.problems_seen.values())
+    for tick in range(2):
+        for event in range(600):
+            w.proxy.log_q.put(warning)
+        w._drain_log()
+    assert w.log.get_item(0).count == 1200
+    assert sum(w.problems_seen.values()) == previous + 1200
+
+    for index in range(ui.LOG_MAX_ENTRIES + 3):
+        w.proxy.log_q.put(("INFO", f"CONNECT  example{index}.test:443"))
+    while not w.proxy.log_q.empty():
+        w._drain_log()
+    assert w.log.get_n_items() == ui.LOG_MAX_ENTRIES
+    assert w.problems_seen["activity events omitted"] == 3
+    assert any("Omitted 3 older events" in row.text for row in w.log)
+    w.log.remove_all()
+
     w.set_port.set_value(free_port())
     w.lookup_action("toggle").activate(None)
     yield from until(lambda: w.state == ui.ON)

@@ -13,6 +13,10 @@ Press the power button to turn the proxy on, and press it again to turn it off. 
 | <kbd>Ctrl</kbd>+<kbd>W</kbd> | Close the window |
 | <kbd>Ctrl</kbd>+<kbd>Q</kbd> | Stop the proxy and quit |
 
+### Activity history
+
+Activity keeps the most recent 2,000 rows in memory. Consecutive identical messages share a row with a repeat count. While the window catches up, another 2,000 groups of messages can wait. If that buffer fills, Activity reports how many older events were omitted. Diagnostics count omitted events separately because the individual details are gone. Connections continue normally.
+
 ## Settings
 
 | Setting | Default | When to change it |
@@ -179,6 +183,7 @@ Its settings are in `~/.var/app/io.github.SpiderX09.HelloShard/config/sniper/`, 
 | `src/helloshard/ui.py`, `style.css` | The GTK interface |
 | `src/helloshard/app.py` | Startup and command-line options |
 | `src/helloshard/server.py` | The listening server and session lifecycle |
+| `src/helloshard/activity.py` | Bounded Activity buffer shared by proxy workers and the window |
 | `src/helloshard/proxy.py` | One connection: parsing, splitting, relaying |
 | `src/helloshard/shaping.py` | The ways to split a ClientHello |
 | `src/helloshard/finder.py` | Find what works: testing each method against a site |
@@ -221,7 +226,7 @@ When you change interface text in the code, run `python3 packaging/translations.
 ## Making a release
 
 1. Set the new version in `src/helloshard/__init__.py`, `packaging/debian/control`, the README's install steps, `CHANGELOG.md` and the releases in `packaging/io.github.SpiderX09.HelloShard.metainfo.xml`.
-2. Once the change is on `main` and its tests pass, push a tag: `git tag v2.11.0 && git push origin v2.11.0`.
+2. Once the change is on `main` and its tests pass, push a tag: `git tag v2.12.0 && git push origin v2.12.0`.
 
 GitHub then tests it, builds the package and the Flatpak, publishes the release and updates the apt repository. The repository lives in a release named `apt`, a prerelease that is never marked latest, because networks that block GitHub Pages usually still allow GitHub release downloads. A copy also goes to GitHub Pages for 2.2.0, which pointed there. The repository is signed with the key in the `APT_SIGNING_KEY` secret. Its public half is `packaging/apt/helloshard-archive-keyring.asc`, which the package installs, and the release fails if the two do not match.
 

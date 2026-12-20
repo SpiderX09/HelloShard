@@ -68,7 +68,7 @@ from helloshard import app
 add = ui.Window._add_entries
 def copy(self, entries):
     with open("$T/activity.log", "a") as log:
-        log.writelines(f"{level} {text}\n" for level, text in entries)
+        log.writelines(f"{level} {text}\n" for level, text, _count in entries)
     add(self, entries)
 ui.Window._add_entries = copy
 sys.exit(app.main())
