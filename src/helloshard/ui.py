@@ -5,7 +5,6 @@ import atexit
 import errno
 import os
 import locale
-import queue
 import re
 import signal
 import sys
@@ -29,6 +28,7 @@ from helloshard.linuxprefs import (  # noqa: E402
     load_custom_doh_url, save_custom_doh_url, save_language)
 from helloshard.linuxproxy import acquire_app_lock  # noqa: E402
 from helloshard.linuxsettings import load_linux_settings, save_linux_settings  # noqa: E402
+from helloshard.activity import LOG_MAX_ENTRIES  # noqa: E402
 from helloshard.logformat import friendly_format  # noqa: E402
 from helloshard.resources import ICON_DIR, STYLE_PATH  # noqa: E402
 from helloshard.server import ProxyServer  # noqa: E402
@@ -39,7 +39,6 @@ from helloshard.settings import (  # noqa: E402
 # One tick handles at most this many queued events, and the list keeps only
 # the newest entries, so a long or busy session stays responsive.
 LOG_DRAIN_PER_TICK = 500
-LOG_MAX_ENTRIES = 2000
 TICK_MS = 200
 UPDATE_CHECK_SECONDS = 24 * 60 * 60
 # Failed secure lookups in a row before saying that secure DNS is blocked.
@@ -1314,41 +1313,43 @@ class Window(Adw.ApplicationWindow):
     # ── Activity log ─────────────────────────────────────────────────────────
     def _drain_log(self):
         fresh = []
-        for _i in range(LOG_DRAIN_PER_TICK):
-            try:
-                level, msg = self.proxy.log_q.get_nowait()
-            except queue.Empty:
-                break
+        omitted, runs = self.proxy.log_q.drain(LOG_DRAIN_PER_TICK)
+        for (level, msg), count in runs:
             entry = ((level, msg) if self.settings["verbose"]
                      else friendly_format(level, msg))
             if entry is not None:
-                fresh.append(entry)
+                fresh.append((*entry, count))
+        if omitted:
+            # Put the notice after this batch so a full buffer cannot
+            # immediately push it out of the visible history.
+            self.problems_seen["activity events omitted"] += omitted
+            fresh.append(("INFO", f"Activity backlog full. Omitted {omitted:,} older events.", 1))
         if fresh:
             self._add_entries(fresh)
 
     def _log(self, level, text):
         self._drain_log()          # keep events in the order they happened
-        self._add_entries([(level, text)])
+        self._add_entries([(level, text, 1)])
 
     def _add_entries(self, entries):
-        """Add (level, text) pairs, oldest first. Repeats become one counted
+        """Add (level, text, count) runs, oldest first. Repeats become one counted
         entry, since browsers open many connections to the same site."""
         newest = self.log.get_item(0)
         replace = 0
         added = []
-        for level, text in entries:
+        for level, text, count in entries:
             if level in ("WARNING", "ERROR"):
-                self.problems_seen[diagnostics.classify(text)] += 1
+                self.problems_seen[diagnostics.classify(text)] += count
             last = added[-1] if added else newest
             if last is not None and (last.level, last.text) == (level, text):
-                merged = LogEntry(level, text, last.count + 1)
+                merged = LogEntry(level, text, last.count + count)
                 if added:
                     added[-1] = merged
                 else:
                     added.append(merged)
                     replace = 1
             else:
-                added.append(LogEntry(level, text))
+                added.append(LogEntry(level, text, count))
         self.log.splice(0, replace, added[::-1])
         excess = self.log.get_n_items() - LOG_MAX_ENTRIES
         if excess > 0:

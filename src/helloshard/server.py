@@ -5,9 +5,9 @@ import errno
 import socket
 import subprocess
 import threading
-import queue
 import time
 
+from helloshard.activity import ActivityBuffer
 from helloshard.config import MAX_CONNECTIONS
 from helloshard.proxy import handle_client
 from helloshard.doh import close_idle
@@ -107,7 +107,7 @@ class ProxyServer:
         self._stop    = threading.Event()
         self._thread  = None
         self._lock    = threading.Lock()
-        self.log_q    = queue.Queue()
+        self.log_q    = ActivityBuffer()
         self.port     = None
         self.addr     = None
         self.started_at = None       # time.monotonic() of the last Start

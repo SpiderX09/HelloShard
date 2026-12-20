@@ -6,6 +6,13 @@ for its history. The Linux application has been rebranded from SNIper to
 HelloShard; saved preferences and proxy recovery files retain their old paths
 to keep existing installations working.
 
+## 2.12.0 — 2026-12-20
+
+### Activity during busy sessions
+
+- Repeated messages now share a counter before the window processes them, so bursts of identical events take less time to display.
+- Pending Activity history has a fixed limit. If the window falls behind, HelloShard keeps the latest messages and reports how many older events it omitted.
+
 ## 2.11.0 — 2026-12-20
 
 ### Network changes
