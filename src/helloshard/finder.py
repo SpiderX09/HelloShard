@@ -70,6 +70,7 @@ class Attempt:
     seconds: float
     problem: str = ""
     status: int = 0
+    stage: str = ""  # Last phase reached, independent of the failure reason.
 
     @property
     def label(self):
@@ -113,9 +114,10 @@ def attempt(site, method, frag, address, port=443, context=None,
     """Try one method against an already resolved address."""
     began = time.monotonic()
     deadline = began + timeout
+    stage = "tcp"
 
     def result(ok, problem="", status=0):
-        return Attempt(method, frag, ok, time.monotonic() - began, problem, status)
+        return Attempt(method, frag, ok, time.monotonic() - began, problem, status, stage)
 
     family = socket.AF_INET6 if ":" in address else socket.AF_INET
     try:
@@ -134,6 +136,7 @@ def attempt(site, method, frag, address, port=443, context=None,
         except OSError:
             return result(False, UNREACHABLE)
 
+        stage = "tls"
         incoming, outgoing = ssl.MemoryBIO(), ssl.MemoryBIO()
         try:
             tls = (context or _context()).wrap_bio(incoming, outgoing, server_hostname=site)
@@ -175,6 +178,7 @@ def attempt(site, method, frag, address, port=443, context=None,
         try:
             call(tls.do_handshake)
             flush()
+            stage = "http"
             call(lambda: tls.write(f"HEAD / HTTP/1.1\r\nHost: {site}\r\n"
                                    "Connection: close\r\n\r\n".encode()))
             flush()
@@ -214,7 +218,7 @@ def find(site, use_doh=True, doh_url=None, fallback=False, report=None,
             try:
                 where = ordinary(site)
             except OSError:
-                results[index] = Attempt(method, frag, False, 0.0, DNS)
+                results[index] = Attempt(method, frag, False, 0.0, DNS, stage="dns")
             else:
                 results[index] = attempt(site, method, frag, where, port, context)
         else:
@@ -238,6 +242,11 @@ def verdict(results):
     methods = [a for a in results if a.method >= 0]
     # A valid HTTP refusal is not a transport failure. Do not teach
     # Automatic to switch methods in response to an access policy.
+    # A rate limit on any probe is a reason to pause, even if another
+    # probe got a usable response. Never recommend retrying around it.
+    for row in results:
+        if row.status == 429:
+            return HTTP, row
     for row in (direct, outside):
         if row and row.status >= 400:
             return HTTP, row
@@ -253,9 +262,14 @@ def verdict(results):
     for row in methods:
         if row.status >= 400:
             return HTTP, row
-    problems = [a.problem for a in [direct] + methods]
-    if all(p in (UNREACHABLE, REFUSED, TIMEOUT) for p in problems):
-        return "unreachable", None
+    configured = [direct] + methods
+    problems = [a.problem for a in configured]
     if INTERCEPTED in problems:
         return "intercepted", None
+    if any(a.stage == "http" for a in configured):
+        return "no-http", None
+    if any(a.stage == "tls" and a.problem == TIMEOUT for a in configured):
+        return "tls-timeout", None
+    if all(p in (UNREACHABLE, REFUSED, TIMEOUT) for p in problems):
+        return "unreachable", None
     return "no-luck", None
