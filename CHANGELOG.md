@@ -6,6 +6,12 @@ for its history. The Linux application has been rebranded from SNIper to
 HelloShard; saved preferences and proxy recovery files retain their old paths
 to keep existing installations working.
 
+## 2.21.1 — 2026-12-21
+
+- Small messages that a site sends one after another now reach the browser
+  at once. Before, the second could wait about 40 milliseconds inside
+  HelloShard.
+
 ## 2.21.0 — 2026-12-21
 
 - Removing the deb now disables its APT source when the signing key is
