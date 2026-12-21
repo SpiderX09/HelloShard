@@ -93,6 +93,11 @@
     <control>touch</control>
   </supports>
   <releases>
+    <release version="2.16.1" date="2026-12-21">
+      <description>
+        <p>Find What Works tests the active proxy settings and identifies which method received a reply from the site’s home address.</p>
+      </description>
+    </release>
     <release version="2.16.0" date="2026-12-20">
       <description>
         <p>Activity omits HTTP request paths, queries and custom DNS profile URLs. Settings explain when update checks run.</p>

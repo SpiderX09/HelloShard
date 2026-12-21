@@ -888,11 +888,11 @@ class Window(Adw.ApplicationWindow):
             return (_("Server replied with HTTP {status}").format(status=best.status),
                     self._http_advice(best.status))
         return {
-            "direct": (_("The site replied without HelloShard"),
+            "direct": (_("The site’s home address replied without HelloShard"),
                        _("This checks the home address only. Other pages, sign-in and media can behave differently.")),
-            "configured": (_("No splitting needed"),
-                           _("The comparison without HelloShard failed. The configured DNS test got a reply without splitting.")),
-            "ordinary-only": (_("Only the direct comparison worked"),
+            "configured": (_("The site’s home address replied without splitting"),
+                           _("The test with your DNS settings got a reply. The test without HelloShard failed. Open the page in your browser to check access.")),
+            "ordinary-only": (_("The site’s home address replied only without HelloShard"),
                               _("Check your resolver settings and try again.")),
             "unreachable": (_("Could not reach the tested address"),
                             _("Check your connection and try again later. The site may be offline.")),
@@ -900,7 +900,6 @@ class Window(Adw.ApplicationWindow):
                             _("Check the site name and your system clock. Keep certificate checks enabled.")),
             "no-luck": (_("No method worked"),
                         _("Check the results below. A failed connection alone cannot confirm blocking.")),
-            "found": (_("Found a way through"), ""),
         }[kind]
 
     def find_what_works(self):
@@ -923,10 +922,13 @@ class Window(Adw.ApplicationWindow):
         outcome_icon = Gtk.Image(pixel_size=32, valign=Gtk.Align.START)
         outcome_title = Gtk.Label(accessible_role=Gtk.AccessibleRole.STATUS,
                                   xalign=0, wrap=True, css_classes=["title-4"])
-        outcome_text = Gtk.Label(xalign=0, wrap=True)
+        outcome_text = Gtk.Label(xalign=0, wrap=True, wrap_mode=Pango.WrapMode.WORD_CHAR)
         use = Gtk.Button(label=_("Use This Method"), halign=Gtk.Align.START,
                          visible=False, margin_top=6,
                          css_classes=["pill", "suggested-action"])
+        # Long translations must fit the result card at large text sizes.
+        use.get_child().set_wrap(True)
+        use.get_child().set_justify(Gtk.Justification.CENTER)
         words = Gtk.Box(orientation=Gtk.Orientation.VERTICAL, spacing=4, hexpand=True)
         for child in (outcome_title, outcome_text, use):
             words.append(child)
@@ -977,7 +979,7 @@ class Window(Adw.ApplicationWindow):
                 detail = self._problem(result.problem)
             row.set_subtitle(detail)
 
-        def finished(search, name, attempts, error):
+        def finished(search, name, session, attempts, error):
             if not state["open"] or search != state["search"]:
                 return
             test.set_sensitive(True)
@@ -998,24 +1000,24 @@ class Window(Adw.ApplicationWindow):
                     text = _("Check your connection and DNS settings, then try again.")
             else:
                 kind, best = finder.verdict(attempts)
-                title, text = self._test_outcome(kind, best)
-                if kind == "found" and self.settings["method"] == shaping.AUTO:
-                    learned.shared().worked(name, best.method, best.frag)
-                    text = _("Automatic now uses “{method}” for {site}. Restart your "
-                             "browser if the site still does not open.").format(
-                        method=best.label, site=name)
-                elif kind == "found":
-                    current = shaping.key(self.settings["method"],
-                                          self.settings["fragment"])
-                    if any(a.ok and shaping.key(a.method, a.frag) == current
-                           for a in attempts[1:]):
-                        text = _("Your current method already gets through. Restart "
-                                 "your browser if the site still does not open.")
+                if kind == "found":
+                    current = shaping.key(session.method, session.fragment)
+                    # The current method may have replied even if another ranked first.
+                    matched = next((a for a in attempts if a.ok and
+                                    shaping.key(a.method, a.frag) == current), None)
+                    title = _("The site’s home address replied with “{method}”").format(
+                        method=(matched or best).label)
+                    text = _("Open the page in your browser to check access.")
+                    if session.method == shaping.AUTO:
+                        learned.shared().worked(name, best.method, best.frag)
+                        text = _("Automatic now uses this method for {site}.").format(site=name) + " " + text
+                    elif matched:
+                        text = _("This is your current method.") + " " + text
                     else:
-                        text = _("Switch to “{method}” to open {site}.").format(
-                            method=best.label, site=name)
                         use.set_visible(True)
                         state["best"] = best
+                else:
+                    title, text = self._test_outcome(kind, best)
             good = error is None and kind in ("found", "direct", "configured")
             outcome_title.set_label(title)
             outcome_text.set_label(text)
@@ -1050,7 +1052,9 @@ class Window(Adw.ApplicationWindow):
             for row, _icon in state["rows"].values():
                 results.remove(row)
             state["rows"].clear()
-            session = self._session_settings()
+            # Keep DNS, method comparison and learning on the same snapshot.
+            # Edits awaiting a restart do not describe the running proxy.
+            session = self.running_with or self._session_settings()
             for method, frag in finder.candidates(session.secure):
                 row = Adw.ActionRow(title=finder.label(method, frag, session.secure),
                                     subtitle=_("Testing…"))
@@ -1071,7 +1075,7 @@ class Window(Adw.ApplicationWindow):
 
             def body():
                 attempts, error = work()
-                GLib.idle_add(finished, search, name, attempts, error)
+                GLib.idle_add(finished, search, name, session, attempts, error)
 
             threading.Thread(target=body, daemon=True).start()
 
