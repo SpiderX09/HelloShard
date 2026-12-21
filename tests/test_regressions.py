@@ -131,6 +131,41 @@ def test_half_close_idle_time_starts_at_eof(monkeypatch, upload):
         assert not worker.is_alive()
 
 
+@pytest.mark.parametrize("stalled", ["first_read", "full_send_buffer"])
+def test_half_close_releases_stalled_relay(monkeypatch, stalled):
+    monkeypatch.setattr(proxy, "HALF_CLOSE_TIMEOUT", 0.2)
+    monkeypatch.setattr(proxy, "_POLL_SECONDS", 0.01)
+    client, left = socket.socketpair()
+    right, server = socket.socketpair()
+    with client, left, right, server:
+        client.settimeout(2)
+        if stalled == "full_send_buffer":
+            # Ensure sendall will block even on a fast loopback connection.
+            right.setblocking(False)
+            with pytest.raises(BlockingIOError):
+                while True:
+                    right.send(b"x" * 4096)
+            right.setblocking(True)
+            client.sendall(b"pending")
+
+        def first():
+            data = proxy._read_client_hello(left, b"")
+            if data:
+                right.sendall(data)
+
+        worker = threading.Thread(target=proxy.relay, args=(left, right, first), daemon=True)
+        worker.start()
+        try:
+            server.shutdown(socket.SHUT_WR)
+            assert client.recv(1) == b""
+            worker.join(2)
+            assert not worker.is_alive()
+        finally:
+            client.close()
+            server.close()
+            worker.join(2)
+
+
 def test_split_client_hello_is_reassembled():
     ours, theirs = socket.socketpair()
     record = b"\x16\x03\x01" + (600).to_bytes(2, "big") + b"\x01" + b"h" * 599

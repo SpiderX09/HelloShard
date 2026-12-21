@@ -6,6 +6,14 @@ for its history. The Linux application has been rebranded from SNIper to
 HelloShard; saved preferences and proxy recovery files retain their old paths
 to keep existing installations working.
 
+## 2.18.0 — 2026-12-21
+
+- When one side of a tunnel finishes sending, a stalled read or write on
+  the other side can no longer hold a connection slot indefinitely. The
+  two-minute idle timeout still resets as data flows.
+- Added a local endurance test for concurrent transfers, long connections
+  and repeated proxy restarts.
+
 ## 2.17.0 — 2026-12-21
 
 - Long transfers through a tunnel can now receive a delayed final reply.
