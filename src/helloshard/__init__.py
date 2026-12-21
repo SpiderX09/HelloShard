@@ -3,7 +3,7 @@ from __future__ import annotations
 
 import os
 
-__version__ = "2.20.0"
+__version__ = "2.21.0"
 APP_ID = "io.github.SpiderX09.HelloShard"
 REPOSITORY = "https://github.com/SpiderX09/HelloShard"
 

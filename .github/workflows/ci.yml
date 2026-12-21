@@ -22,13 +22,19 @@ jobs:
       - name: Install tools
         run: |
           apt-get update
-          apt-get install -y --no-install-recommends python3 python3-pytest openssl gnupg \
+          apt-get install -y --no-install-recommends python3 python3-pytest openssl gnupg curl ca-certificates \
             xvfb xauth dbus adwaita-icon-theme gsettings-desktop-schemas
+      - name: Install the historical deb before upgrading
+        run: |
+          curl -fsSL --retry 3 -o /tmp/old.deb https://github.com/SpiderX09/HelloShard/releases/download/v2.9.1/helloshard-linux_2.9.1_all.deb
+          echo "47c2ab65504e5365458072ea3c9868cbc202a507335eaa4f7ecd96a598de59e1  /tmp/old.deb" | sha256sum -c -
+          apt-get install -y --no-install-recommends /tmp/old.deb
       - name: Build and install the package
         run: |
           bash packaging/build-deb.sh
           apt-get install -y --no-install-recommends ./dist/*.deb
           helloshard --version
+          dbus-run-session -- python3 tests/upgrade_session.py /tmp/old.deb ./dist/*.deb
       - name: Unit tests
         run: python3 -m pytest
       - name: Apt repository test
@@ -139,6 +145,12 @@ jobs:
           sudo sysctl -w kernel.apparmor_restrict_unprivileged_userns=0
           flatpak remote-add --user --if-not-exists flathub https://dl.flathub.org/repo/flathub.flatpakrepo
           flatpak install --user -y --noninteractive flathub org.gnome.Platform//51
+      - name: Upgrade the installed Flatpak
+        run: |
+          curl -fsSL --retry 3 -o old.flatpak https://github.com/SpiderX09/HelloShard/releases/download/v2.20.0/helloshard-linux_2.20.0_x86_64.flatpak
+          echo "a8f6b5b57782368c28955222acf1d5a4e27d621409a285b1d194becc387fc08f  old.flatpak" | sha256sum -c -
+          flatpak install --user -y --noninteractive --bundle old.flatpak
+          flatpak run io.github.SpiderX09.HelloShard --version | grep -Fx 'HelloShard 2.20.0'
           flatpak install --user -y --noninteractive --bundle helloshard.flatpak
       - name: Test the installed Flatpak
         run: dbus-run-session -- bash tests/flatpak_test.sh

@@ -190,6 +190,14 @@ It also adds HelloShard's apt repository, so updates arrive with your other soft
 
 To stop updates from the repository, delete the sources file. Later versions of the package will not add it back. `sudo apt purge helloshard-linux` removes both files.
 
+### Upgrading and removing HelloShard
+
+Quit and reopen the app after installing an update. An existing session can still be running the old code. Log out and back in to refresh the deb’s Quick Settings extension.
+
+Before uninstalling either package, turn off the proxy and quit HelloShard. If you use **Turn on at login** or custom app launchers, disable or remove them in Settings first. Package removal does not clean up your personal settings.
+
+Starting with 2.21, `sudo apt remove helloshard-linux` sets the source aside as `/etc/apt/sources.list.d/.helloshard.sources.removed` so APT stops using it when the key is removed. Reinstalling the deb restores it, including local edits. A source you deleted stays deleted. To discard the package configuration too, use `sudo apt purge helloshard-linux`. Installing after a purge starts with the default source again.
+
 Your settings:
 
 | Location | Contents |
@@ -274,7 +282,7 @@ When you change interface text in the code, run `python3 packaging/translations.
 ## Making a release
 
 1. Set the new version in `src/helloshard/__init__.py`, `packaging/debian/control`, the README's install steps, `CHANGELOG.md` and the releases in `packaging/io.github.SpiderX09.HelloShard.metainfo.xml`.
-2. Once the change is on `main` and its tests pass, push a tag: `git tag v2.20.0 && git push origin v2.20.0`.
+2. Once the change is on `main` and its tests pass, push a tag: `git tag v2.21.0 && git push origin v2.21.0`.
 
 GitHub then tests it, builds the package and the Flatpak, publishes the release and updates the apt repository. The repository lives in a release named `apt`, a prerelease that is never marked latest, because networks that block GitHub Pages usually still allow GitHub release downloads. A copy also goes to GitHub Pages for 2.2.0, which pointed there. The repository is signed with the key in the `APT_SIGNING_KEY` secret. Its public half is `packaging/apt/helloshard-archive-keyring.asc`, which the package installs, and the release fails if the two do not match.
 

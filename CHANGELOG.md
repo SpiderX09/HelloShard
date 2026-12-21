@@ -6,6 +6,14 @@ for its history. The Linux application has been rebranded from SNIper to
 HelloShard; saved preferences and proxy recovery files retain their old paths
 to keep existing installations working.
 
+## 2.21.0 — 2026-12-21
+
+- Removing the deb now disables its APT source when the signing key is
+  removed. Reinstalling restores local edits and respects a deleted source.
+  Purging clears the saved source.
+- Added upgrade checks for historical Debian and Flatpak packages, including
+  a live tunnel and recovery of an older Debian session.
+
 ## 2.20.0 — 2026-12-21
 
 - Quick Settings shows when the proxy is starting or stopping and ignores
