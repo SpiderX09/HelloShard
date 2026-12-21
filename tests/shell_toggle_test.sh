@@ -14,9 +14,9 @@ UUID=helloshard@spiderx09.github.io
 APP=io.github.SpiderX09.HelloShard
 LANGUAGE=${HELLOSHARD_TEST_LANGUAGE:-en}
 case $LANGUAGE in
-    en) ON="Proxy is on"; OFF="Proxy is off"; OPEN="Open HelloShard" ;;
-    de) ON="Proxy ist an"; OFF="Proxy ist aus"; OPEN="HelloShard öffnen" ;;
-    ru) ON="Прокси включён"; OFF="Прокси выключен"; OPEN="Открыть HelloShard" ;;
+    en) ON="Proxy is on"; OFF="Proxy is off"; OPEN="Open HelloShard"; STARTING="Starting…"; STOPPING="Stopping…" ;;
+    de) ON="Proxy ist an"; OFF="Proxy ist aus"; OPEN="HelloShard öffnen"; STARTING="Wird gestartet …"; STOPPING="Wird gestoppt …" ;;
+    ru) ON="Прокси включён"; OFF="Прокси выключен"; OPEN="Открыть HelloShard"; STARTING="Запуск…"; STOPPING="Остановка…" ;;
     *) echo "no expected texts for $LANGUAGE" >&2; exit 2 ;;
 esac
 
@@ -62,10 +62,25 @@ gsettings set org.gnome.shell enabled-extensions "['$UUID']"
 mkdir -p "$T/bin"
 cat > "$T/bin/helloshard" <<END_OF_LAUNCHER
 #!/usr/bin/python3
+import os
 import sys
-sys.path.insert(0, "/usr/lib/helloshard-linux/src")
+import time
+sys.path.insert(0, os.environ.get("HELLOSHARD_TEST_SRC") or "/usr/lib/helloshard-linux/src")
 import helloshard.ui as ui
 from helloshard import app
+
+# Hold each background operation until Shell has seen the transition.
+# The application and its D-Bus main loop continue running normally.
+def gated(operation, marker):
+    def run(*args, **kwargs):
+        deadline = time.monotonic() + 20
+        while os.path.exists(marker) and time.monotonic() < deadline:
+            time.sleep(0.05)
+        return operation(*args, **kwargs)
+    return run
+
+ui.ProxyServer.start = gated(ui.ProxyServer.start, "$T/starting")
+ui.ProxyServer.stop = gated(ui.ProxyServer.stop, "$T/stopping")
 
 add = ui.Window._add_entries
 def copy(self, entries):
@@ -153,15 +168,31 @@ mode_is none && ! running || fail "HelloShard must not run yet"
     || fail "the menu has no '$OPEN'"
 echo "off, with HelloShard not running"
 
+# Simulate a stale on indication just after the owner left the bus.
+toggle "t._show(true); 'stale'" >/dev/null
+click
+until_true "stale off request clearing the toggle" 10 shows "false,$OFF"
+stopped || fail "an off request started HelloShard"
+
+touch "$T/starting"
 click
 until_true "HelloShard starting from the toggle" 30 running
+until_true "starting subtitle" 10 shows "false,$STARTING"
+click
+mode_is none || fail "the proxy changed before start completed"
+rm "$T/starting"
 until_true "the proxy turning on" 30 mode_is manual
 until_true "the toggle showing on" 10 shows "true,$ON"
 [ "$(shell_js "String(Main.panel.statusArea.quickSettings._indicators.get_children().some(i => i.visible && i.get_children().some(c => c.visible && c.gicon?.get_file?.()?.get_path().includes('$UUID'))))")" = true ] \
     || fail "no HelloShard icon in the top bar"
 echo "a click started HelloShard in the background, with the proxy on"
 
+touch "$T/stopping"
 click
+until_true "stopping subtitle" 10 shows "true,$STOPPING"
+click
+mode_is manual || fail "the proxy changed before stop completed"
+rm "$T/stopping"
 until_true "the proxy turning off" 30 mode_is none
 until_true "HelloShard quitting, with no window open" 30 stopped
 until_true "the toggle showing off" 10 shows "false,$OFF"
@@ -176,6 +207,7 @@ echo "Open HelloShard opened the window, with the proxy still off"
 # Straight away: the toggle may not have seen HelloShard start yet.
 click
 until_true "the proxy turning on from the toggle" 30 mode_is manual
+until_true "the window finishing startup" 10 shows "true,$ON"
 click
 until_true "the proxy turning off from the toggle" 30 mode_is none
 # Mode is restored first. Wait for the remaining settings too, before

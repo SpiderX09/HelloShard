@@ -129,6 +129,7 @@ class Window(Adw.ApplicationWindow):
         self._saving = 0
         self._busy_thread = None
         self._after_stop = None
+        self._close_prompt = None
         self._dns_blocked = False
         self.new_version = None
         self.problems_seen = Counter()
@@ -211,7 +212,7 @@ class Window(Adw.ApplicationWindow):
         for name, handler in (("toggle", self._on_toggle), ("find", self._on_find),
                               ("find-what-works", self.find_what_works),
                               ("shortcuts", self._show_shortcuts),
-                              ("hide", lambda: self.set_visible(False))):
+                              ("hide", self._hide_in_background)):
             action = Gio.SimpleAction.new(name, None)
             action.connect("activate", lambda _a, _p, h=handler: h())
             self.add_action(action)
@@ -222,6 +223,10 @@ class Window(Adw.ApplicationWindow):
         page.connect("activate",
                      lambda _a, p: self.stack.set_visible_child_name(p.get_string()))
         self.add_action(page)
+
+    def _hide_in_background(self):
+        if self.state == ON and self.get_visible_dialog() is None:
+            self.set_visible(False)
 
     def _show_shortcuts(self):
         if self.get_visible_dialog() is not None:
@@ -235,6 +240,7 @@ class Window(Adw.ApplicationWindow):
                 ("win.page::activity", _("Activity")),
                 ("win.page::settings", _("Settings")),
                 ("win.shortcuts", _("Keyboard Shortcuts")),
+                ("win.hide", _("Keep Running in Background")),
                 ("window.close", _("Close window")),
                 ("app.quit", _("Quit"))):
             keys = self.get_application().get_accels_for_action(action)
@@ -1246,6 +1252,10 @@ class Window(Adw.ApplicationWindow):
     # ── Session state ────────────────────────────────────────────────────────
     def _set_state(self, state):
         self.state = state
+        # Quick Settings can stop the proxy while the close prompt is open.
+        if state != ON and self._close_prompt is not None:
+            self._close_prompt.force_close()
+            self._close_prompt = None
         busy = state in (STARTING, STOPPING)
         self.lookup_action("toggle").set_enabled(not busy)
         self.lookup_action("hide").set_enabled(state == ON)
@@ -1267,7 +1277,7 @@ class Window(Adw.ApplicationWindow):
         self.status_text.set_label(text)
         show = getattr(self.get_application(), "show_proxy_state", None)
         if show is not None:
-            show(state in (ON, STARTING))
+            show(state in (ON, STARTING), busy)
         self.stats.set_reveal_child(state == ON)
         self._update_stats()
         self._refresh_settings_ui()
@@ -1612,7 +1622,7 @@ class Window(Adw.ApplicationWindow):
     def _on_close_request(self, *_args):
         if self.state == OFF:
             self.get_application().finish()
-        elif self.state == ON:
+        elif self.state == ON and self._close_prompt is None:
             dialog = Adw.AlertDialog(
                 heading=_("Stop the proxy and quit?"),
                 body=_("HelloShard can also keep running without a window. "
@@ -1623,12 +1633,16 @@ class Window(Adw.ApplicationWindow):
             dialog.set_response_appearance("stop", Adw.ResponseAppearance.DESTRUCTIVE)
             dialog.set_default_response("hide")
             dialog.set_close_response("cancel")
+            self._close_prompt = dialog
             dialog.connect("response", self._on_close_response)
             dialog.present(self)
         return True
 
-    def _on_close_response(self, _dialog, response):
-        if response == "hide":
+    def _on_close_response(self, dialog, response):
+        if dialog is not self._close_prompt:
+            return
+        self._close_prompt = None
+        if response == "hide" and self.state == ON:
             self.set_visible(False)
         elif response == "stop":
             self.quit_cleanly()
@@ -1679,6 +1693,7 @@ class HelloShardApp(Adw.Application):
         proxy.connect("change-state", self._on_proxy_change)
         self.add_action(proxy)
         self.set_accels_for_action("win.shortcuts", ["<Control>question", "<Control>slash"])
+        self.set_accels_for_action("win.hide", ["<Control>h"])
         self.set_accels_for_action("win.toggle", ["<Control>p"])
         self.set_accels_for_action("win.find", ["<Control>f"])
         self.set_accels_for_action("win.find-what-works", ["<Control>t"])
@@ -1724,10 +1739,14 @@ class HelloShardApp(Adw.Application):
             self.window.settings["welcomed"] = True      # show it only once
             self.window.show_welcome()
 
-    def show_proxy_state(self, on):
+    def show_proxy_state(self, on, busy):
+        # Keep the boolean target for older extensions. While the action
+        # is disabled, Quick Settings can show the transition in progress.
         action = self.lookup_action("proxy")
-        if action is not None and action.get_state().get_boolean() != on:
-            action.set_state(GLib.Variant("b", on))
+        if action is not None:
+            action.set_enabled(not busy)
+            if action.get_state().get_boolean() != on:
+                action.set_state(GLib.Variant("b", on))
 
     def _on_proxy_change(self, _action, value):
         """The quick settings toggle was switched. The action's state follows

@@ -6,6 +6,17 @@ for its history. The Linux application has been rebranded from SNIper to
 HelloShard; saved preferences and proxy recovery files retain their old paths
 to keep existing installations working.
 
+## 2.20.0 — 2026-12-21
+
+- Quick Settings shows when the proxy is starting or stopping and ignores
+  extra clicks during those changes. An off request no longer launches
+  HelloShard if it has just exited.
+- Press **Ctrl+H** to hide the window while the proxy is on. Open
+  HelloShard again to return. Stopping from Quick Settings dismisses
+  the window’s Keep Running prompt.
+- After upgrading the deb, log out and back in to refresh the GNOME Shell
+  extension.
+
 ## 2.19.0 — 2026-12-21
 
 - Find What Works distinguishes connection, TLS and HTTP timeouts. It

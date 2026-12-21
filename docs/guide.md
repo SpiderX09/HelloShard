@@ -13,6 +13,7 @@ Open **Keyboard Shortcuts** in the main menu to see the keys available in the ap
 | <kbd>Ctrl</kbd>+<kbd>F</kbd> | Search activity |
 | <kbd>Ctrl</kbd>+<kbd>T</kbd> | Find what works for a blocked site |
 | <kbd>Alt</kbd>+<kbd>1</kbd> / <kbd>2</kbd> / <kbd>3</kbd> | Home / Activity / Settings |
+| <kbd>Ctrl</kbd>+<kbd>H</kbd> | Hide the window while the proxy is on. Open HelloShard again to return. |
 | <kbd>Ctrl</kbd>+<kbd>W</kbd> | Close the window |
 | <kbd>Ctrl</kbd>+<kbd>Q</kbd> | Stop the proxy and quit |
 
@@ -98,9 +99,9 @@ The menu entries live in `~/.local/share/applications/` as `io.github.SpiderX09.
 
 ### Quick Settings toggle
 
-The deb adds a **HelloShard** toggle to GNOME's Quick Settings, the menu at the top right of the screen. It turns the proxy on and off without opening the window, and a HelloShard icon shows in the top bar while the proxy is on. If HelloShard is not running, the toggle starts it in the background. Turning the proxy off from the toggle while the window is closed also quits HelloShard. The arrow beside the toggle has **Open HelloShard**.
+The deb adds a **HelloShard** toggle to GNOME's Quick Settings, the menu at the top right of the screen. It turns the proxy on and off without opening the window, and a HelloShard icon shows in the top bar while the proxy is on. Turning the proxy on starts HelloShard in the background if needed. The toggle shows **Starting…** or **Stopping…** during a change and ignores extra clicks until it finishes. Turning the proxy off from the toggle while the window is closed also quits HelloShard. The arrow beside the toggle has **Open HelloShard**.
 
-The toggle is a GNOME Shell extension, off until you turn it on. After installing or upgrading to 2.9, log out and back in, then turn on **HelloShard** in the Extensions app, or run:
+The toggle is a GNOME Shell extension, off until you turn it on. After installing or upgrading the deb, log out and back in to load the new extension code. If the toggle is off, turn on **HelloShard** in the Extensions app, or run:
 
 ```sh
 gnome-extensions enable helloshard@spiderx09.github.io
@@ -273,7 +274,7 @@ When you change interface text in the code, run `python3 packaging/translations.
 ## Making a release
 
 1. Set the new version in `src/helloshard/__init__.py`, `packaging/debian/control`, the README's install steps, `CHANGELOG.md` and the releases in `packaging/io.github.SpiderX09.HelloShard.metainfo.xml`.
-2. Once the change is on `main` and its tests pass, push a tag: `git tag v2.19.0 && git push origin v2.19.0`.
+2. Once the change is on `main` and its tests pass, push a tag: `git tag v2.20.0 && git push origin v2.20.0`.
 
 GitHub then tests it, builds the package and the Flatpak, publishes the release and updates the apt repository. The repository lives in a release named `apt`, a prerelease that is never marked latest, because networks that block GitHub Pages usually still allow GitHub release downloads. A copy also goes to GitHub Pages for 2.2.0, which pointed there. The repository is signed with the key in the `APT_SIGNING_KEY` secret. Its public half is `packaging/apt/helloshard-archive-keyring.asc`, which the package installs, and the release fails if the two do not match.
 
