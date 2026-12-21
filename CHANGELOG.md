@@ -6,6 +6,14 @@ for its history. The Linux application has been rebranded from SNIper to
 HelloShard; saved preferences and proxy recovery files retain their old paths
 to keep existing installations working.
 
+## 2.16.1 — 2026-12-21
+
+- Find What Works uses the running proxy’s settings even when edits are
+  waiting for a restart. A pending change to Automatic no longer causes
+  the test to remember a method early.
+- Results identify which method received a reply from the home address.
+  Check the specific page, sign-in or media in your browser.
+
 ## 2.16.0 — 2026-12-20
 
 - Activity omits HTTP request paths and queries and custom DNS profile URLs,

@@ -190,11 +190,22 @@ def steps():
     assert w.set_method.get_subtitle() == _("Record split")
     assert w.method_note.get_label() == ui.shaping.explanation(ui.shaping.RECORDS)
 
-    # Find What Works, against a site that every method reaches
-    ui.finder.find = lambda name, *a, report=None, **k: [
-        (report(r), r)[1] for r in (ui.finder.Attempt(m, f, m == ui.shaping.SPLIT_NAME, 0.2,
-                                                   "" if m == ui.shaping.SPLIT_NAME else "reset")
-                                 for m, f in ui.finder.candidates(True))]
+    # Exercise the real verdict and dialog with controlled HEAD replies.
+    tested_dns = []
+
+    def replies(*working):
+        def find(name, secure, *args, report, **kwargs):
+            tested_dns.append((secure, *args))
+            attempts = []
+            for method, frag in ui.finder.candidates(secure):
+                ok = method in working
+                row = ui.finder.Attempt(method, frag, ok, 0.2,
+                                        "" if ok else "reset", 302 if ok else 0)
+                report(row)
+                attempts.append(row)
+            return attempts
+        ui.finder.find = find
+
     w.lookup_action("find-what-works").activate(None)
     yield from until(lambda: dialogs() is not None)
     dialog = dialogs()
@@ -210,15 +221,53 @@ def steps():
             child = child.get_next_sibling()
         return None
     entry = find_widget(dialog, ui.Adw.EntryRow)
-    entry.set_text("https://Blocked.example/page")
-    entry.emit("entry-activated")
     use = find_widget(dialog, ui.Gtk.Button, _("Use This Method"))
-    yield from until(lambda: use.get_visible())
-    assert entry.get_text() == "blocked.example"
-    result = w.get_focus()
-    assert result and result.has_css_class("test-result")
-    assert ui.Gtk.test_accessible_has_property(result, ui.Gtk.AccessibleProperty.LABEL)
-    assert use.is_ancestor(result)
+    check = _("Open the page in your browser to check access.")
+    method_title = _("The site’s home address replied with “{method}”")
+
+    def verify_result(methods, title, detail, offer=False):
+        replies(*methods)
+        entry.set_text("https://Blocked.example/page?private")
+        entry.emit("entry-activated")
+        assert w.get_focus().has_css_class("test-progress")
+        yield from until(lambda: entry.get_sensitive())
+        assert entry.get_text() == "blocked.example"
+        result = w.get_focus()
+        assert result and result.has_css_class("test-result")
+        assert ui.Gtk.test_accessible_has_property(result, ui.Gtk.AccessibleProperty.LABEL)
+        assert find_widget(result, ui.Gtk.Label, title)
+        assert find_widget(result, ui.Gtk.Label, detail)
+        assert use.is_ancestor(result) and use.get_visible() == offer
+
+    yield from verify_result((ui.finder.DIRECT, ui.finder.ORDINARY),
+                             _("The site’s home address replied without HelloShard"),
+                             _("This checks the home address only. Other pages, sign-in and media can behave differently."))
+    yield from verify_result((ui.finder.DIRECT,),
+                             _("The site’s home address replied without splitting"),
+                             _("The test with your DNS settings got a reply. The test without HelloShard failed. Open the page in your browser to check access."))
+    yield from verify_result((ui.finder.ORDINARY,),
+                             _("The site’s home address replied only without HelloShard"),
+                             _("Check your resolver settings and try again."))
+    # Pending settings must not describe the active session or change its DNS test.
+    w.set_method.set_selected(ui.shaping.SPLIT_NAME)
+    w.set_url.set_text("https://pending.test/profile")
+    assert w.running_with.method == ui.shaping.RECORDS
+    # Name split ranks first, but Record split is already in use and replied too.
+    yield from verify_result((ui.shaping.SPLIT_NAME, ui.shaping.RECORDS),
+                             method_title.format(method=_("Record split")),
+                             _("This is your current method.") + " " + check)
+    yield from verify_result((ui.shaping.SPLIT_NAME,),
+                             method_title.format(method=_("Name split")), check, offer=True)
+    assert tested_dns[-1] == (True, "", False)
+    w.set_url.set_text("")
+    w.set_method.set_selected(ui.shaping.AUTO)
+    yield from verify_result((ui.shaping.RECORDS_PIECES,),
+                             method_title.format(method=ui.shaping.describe(ui.shaping.RECORDS_PIECES, 2)),
+                             check, offer=True)
+    assert ui.learned.shared().get("blocked.example") is None
+    w.set_method.set_selected(ui.shaping.SPLIT_NAME)
+    yield from verify_result((ui.shaping.SPLIT_NAME,),
+                             method_title.format(method=_("Name split")), check, offer=True)
     use.emit("clicked")
     yield from until(lambda: w.state == ui.ON
                      and w.running_with.method == ui.shaping.SPLIT_NAME)
@@ -228,20 +277,21 @@ def steps():
     w.set_method.set_selected(ui.shaping.AUTO)
     assert w.set_frag.get_visible() and w.set_learned.get_visible()
     assert not w.forget.get_sensitive()
-    ui.finder.find = lambda name, *a, report=None, **k: [
-        (report(r), r)[1] for r in (ui.finder.Attempt(m, f, m == ui.shaping.RECORDS, 0.2,
-                                                   "" if m == ui.shaping.RECORDS else "reset")
-                                 for m, f in ui.finder.candidates(True))]
+    w._banner_action()
+    yield from until(lambda: w.state == ui.ON
+                     and w.running_with.method == ui.shaping.AUTO)
+    assert w.row_frag.get_subtitle() == _("Automatic")
     w.lookup_action("find-what-works").activate(None)
     yield from until(lambda: dialogs() is not None)
     dialog = dialogs()
     yield 300
     entry = find_widget(dialog, ui.Adw.EntryRow)
-    entry.set_text("blocked.example")
-    entry.emit("entry-activated")
-    yield from until(lambda: ui.learned.shared().get("blocked.example")
-                     == (ui.shaping.RECORDS, 0))
-    assert not find_widget(dialog, ui.Gtk.Button, _("Use This Method")).get_visible()
+    use = find_widget(dialog, ui.Gtk.Button, _("Use This Method"))
+    yield from verify_result((ui.shaping.RECORDS,),
+                             method_title.format(method=_("Record split")),
+                             _("Automatic now uses this method for {site}.").format(
+                                 site="blocked.example") + " " + check)
+    assert ui.learned.shared().get("blocked.example") == (ui.shaping.RECORDS, 0)
     # Never learn or suggest a method from a rate limit.
     ui.finder.find = lambda name, *a, report=None, **k: [
         (report(r), r)[1] for r in (ui.finder.Attempt(m, f, False, 0.1, "http", 429)
@@ -263,10 +313,6 @@ def steps():
     w.forget.emit("clicked")
     yield from until(lambda: not w.forget.get_sensitive())
     assert len(ui.learned.shared()) == 0
-    w._banner_action()
-    yield from until(lambda: w.state == ui.ON
-                     and w.running_with.method == ui.shaping.AUTO)
-    assert w.row_frag.get_subtitle() == _("Automatic")
 
     w._dns_blocked = True
     w._refresh_banner()
