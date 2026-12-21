@@ -864,17 +864,27 @@ class Window(Adw.ApplicationWindow):
 
     # ── Find What Works ──────────────────────────────────────────────────────
     @staticmethod
-    def _problem(problem):
+    def _problem(result):
+        problem = result.problem
+        if problem == finder.TIMEOUT:
+            return {"tcp": _("Timed out connecting"),
+                    "tls": _("Timed out during TLS"),
+                    "http": _("Timed out waiting for HTTP")}.get(result.stage, _("No answer"))
+        if problem == finder.RESET:
+            return {"tls": _("Connection closed during TLS"),
+                    "http": _("Connection closed before an HTTP reply")}.get(
+                        result.stage, _("Connection closed"))
         return {
             finder.DNS: _("Address not found"), finder.UNREACHABLE: _("Could not connect"),
-            finder.RESET: _("Connection closed"), finder.INTERCEPTED: _("Certificate rejected"),
+            finder.INTERCEPTED: _("Certificate rejected"),
             finder.TLS: _("TLS failed"), finder.REFUSED: _("Connection refused"),
             finder.INVALID_HTTP: _("Invalid HTTP reply"),
-            finder.TIMEOUT: _("No answer"),
         }.get(problem, _("Did not work"))
 
     @staticmethod
     def _http_advice(status):
+        if status == 405:
+            return _("The server does not allow this HEAD request. Try opening the page in your browser.")
         if status == 429:
             return _("Too many requests. Wait before trying again.")
         if status in (401, 403):
@@ -883,10 +893,15 @@ class Window(Adw.ApplicationWindow):
             return _("The server reported an error. Try again later.")
         return _("The server rejected this test request. A browser may get a different response.")
 
-    def _test_outcome(self, kind, best):
+    def _test_outcome(self, kind, best, attempts):
         if kind == finder.HTTP:
-            return (_("Server replied with HTTP {status}").format(status=best.status),
-                    self._http_advice(best.status))
+            advice = self._http_advice(best.status)
+            plain = {a.method: a.status for a in attempts if a.method < 0}
+            outside, direct = plain.get(finder.ORDINARY), plain.get(finder.DIRECT)
+            if outside and direct and outside != direct and best.method < 0:
+                return (_("Without HelloShard: HTTP {outside} · With your DNS settings: HTTP {direct}").format(
+                    outside=outside, direct=direct), advice)
+            return _("Server replied with HTTP {status}").format(status=best.status), advice
         return {
             "direct": (_("The site’s home address replied without HelloShard"),
                        _("This checks the home address only. Other pages, sign-in and media can behave differently.")),
@@ -894,6 +909,10 @@ class Window(Adw.ApplicationWindow):
                            _("The test with your DNS settings got a reply. The test without HelloShard failed. Open the page in your browser to check access.")),
             "ordinary-only": (_("The site’s home address replied only without HelloShard"),
                               _("Check your resolver settings and try again.")),
+            "tls-timeout": (_("The secure handshake timed out"),
+                            _("A connection opened, but TLS did not finish in time. Try another site to compare.")),
+            "no-http": (_("TLS succeeded, but no valid HTTP reply arrived"),
+                        _("The certificate passed verification. Try the page in your browser. It may handle the request differently.")),
             "unreachable": (_("Could not reach the tested address"),
                             _("Check your connection and try again later. The site may be offline.")),
             "intercepted": (_("Certificate rejected"),
@@ -976,7 +995,7 @@ class Window(Adw.ApplicationWindow):
             elif result.ok:
                 detail = _("Worked in {seconds} s").format(seconds=locale.format_string("%.1f", result.seconds))
             else:
-                detail = self._problem(result.problem)
+                detail = self._problem(result)
             row.set_subtitle(detail)
 
         def finished(search, name, session, attempts, error):
@@ -993,6 +1012,9 @@ class Window(Adw.ApplicationWindow):
                     text = _("DNS reported that this name does not exist. Check the spelling.")
                 elif reason == "site has no address":
                     text = _("DNS returned no IPv4 or IPv6 address for this name.")
+                elif reason == "secure DNS unavailable":
+                    title = _("Secure DNS lookup failed")
+                    text = _("Check your connection and resolver settings. No connection methods were tested.")
                 elif reason == "no route":
                     title = _("No route to the address")
                     text = _("DNS found an address, but your network has no route to it.")
@@ -1017,7 +1039,7 @@ class Window(Adw.ApplicationWindow):
                         use.set_visible(True)
                         state["best"] = best
                 else:
-                    title, text = self._test_outcome(kind, best)
+                    title, text = self._test_outcome(kind, best, attempts)
             good = error is None and kind in ("found", "direct", "configured")
             outcome_title.set_label(title)
             outcome_text.set_label(text)

@@ -93,6 +93,11 @@
     <control>touch</control>
   </supports>
   <releases>
+    <release version="2.19.0" date="2026-12-21">
+      <description>
+        <p>Find What Works explains where a connection timed out and highlights different HTTP replies and request limits.</p>
+      </description>
+    </release>
     <release version="2.18.0" date="2026-12-21">
       <description>
         <p>Stalled tunnels now release their connection slots after the idle timeout when one side has finished sending.</p>

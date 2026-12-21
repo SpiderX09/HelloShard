@@ -292,6 +292,56 @@ def steps():
                              _("Automatic now uses this method for {site}.").format(
                                  site="blocked.example") + " " + check)
     assert ui.learned.shared().get("blocked.example") == (ui.shaping.RECORDS, 0)
+    # Keep both direct HTTP statuses visible. A refusal must not teach Automatic.
+    def mixed(name, *args, report, **kwargs):
+        rows = []
+        for m, f in ui.finder.candidates(True):
+            denied = m == ui.finder.ORDINARY
+            row = ui.finder.Attempt(m, f, not denied, 0.2, "http" if denied else "",
+                                    403 if denied else 200, "http")
+            report(row)
+            rows.append(row)
+        return rows
+
+    ui.finder.find = mixed
+    entry.set_text("comparison.test")
+    entry.emit("entry-activated")
+    yield from until(lambda: entry.get_sensitive())
+    mixed_title = _("Without HelloShard: HTTP {outside} · With your DNS settings: HTTP {direct}").format(
+        outside=403, direct=200)
+    assert find_widget(dialog, ui.Gtk.Label, mixed_title)
+    assert not use.get_visible() and ui.learned.shared().get("comparison.test") is None
+
+    for phase, heading, subtitle in (
+        ("tls", _("The secure handshake timed out"), _("Timed out during TLS")),
+        ("http", _("TLS succeeded, but no valid HTTP reply arrived"),
+         _("Timed out waiting for HTTP")),
+    ):
+        def stalled(name, *args, report, stage=phase, **kwargs):
+            rows = [ui.finder.Attempt(m, f, False, 8, ui.finder.TIMEOUT, stage=stage)
+                    for m, f in ui.finder.candidates(True)]
+            for row in rows:
+                report(row)
+            return rows
+
+        ui.finder.find = stalled
+        entry.set_text("slow.test")
+        entry.emit("entry-activated")
+        yield from until(lambda: entry.get_sensitive())
+        assert find_widget(dialog, ui.Gtk.Label, heading)
+        assert find_widget(dialog, ui.Gtk.Label, subtitle)
+        assert not use.get_visible()
+
+    def unavailable(*args, **kwargs):
+        raise OSError("custom DoH endpoint failed; no other DNS resolver was used")
+
+    ui.finder.find = unavailable
+    entry.set_text("dns.test")
+    entry.emit("entry-activated")
+    yield from until(lambda: entry.get_sensitive())
+    assert find_widget(dialog, ui.Gtk.Label, _("Secure DNS lookup failed"))
+    assert not use.get_visible()
+
     # Never learn or suggest a method from a rate limit.
     ui.finder.find = lambda name, *a, report=None, **k: [
         (report(r), r)[1] for r in (ui.finder.Attempt(m, f, False, 0.1, "http", 429)

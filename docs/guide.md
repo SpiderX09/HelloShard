@@ -68,12 +68,14 @@ Press **Site Still Blocked?** on Home, or **Find what works** in Settings. Enter
 
 Press **Ctrl+T** to open the test with the keyboard. Enter a site and press **Enter**. Focus moves from the progress message to the result unless you move away during the test. Press **Tab** to review the available actions and individual methods.
 
-Each row shows the HTTP status and elapsed time, or the connection error. A 2xx response or 3xx redirect confirms a reply to this request. While the proxy is on, the test uses its active DNS and method settings. Pending edits take effect after a restart. While off, the test uses the settings selected for the next start.
+Each row shows the HTTP status and elapsed time after DNS resolution, or the connection error. A timeout can occur while opening the connection, negotiating TLS or waiting for HTTP. If the initial secure lookup fails, no methods are tested. A 2xx response or 3xx redirect confirms a reply to this request. While the proxy is on, the test uses its active DNS and method settings. Pending edits take effect after a restart. While off, the test uses the settings selected for the next start.
 
-If several splitting methods get a reply, the result highlights your current method when it worked. Otherwise, HelloShard offers the first successful method in its preference order. **Use This Method** restarts a running proxy and applies other pending settings too. Automatic can remember the successful method. A refusal on the direct tests does not trigger a method change.
+If several splitting methods get a reply, the result highlights your current method when it worked. Otherwise, HelloShard offers the first successful method in its preference order. **Use This Method** restarts a running proxy and applies other pending settings too. Automatic can remember the successful method. A refusal on the direct tests does not trigger a method change. When the two unsplit tests return different HTTP codes and one is an error, compare both codes. They describe individual requests and cannot establish why the replies differed. If any test gets HTTP 429, HelloShard advises waiting and skips method recommendations and learning for this run.
 
 | Result | What to try |
 | --- | --- |
+| TLS handshake timed out | The connection opened. Try another site to see whether secure connections fail elsewhere. |
+| No valid HTTP reply after TLS | The certificate passed verification. Check the page in your browser. |
 | HTTP 401 or 403 | The server denied this request. Check the site in a browser. |
 | HTTP 405 | The server may reject `HEAD` even when the page opens normally. |
 | HTTP 429 | Wait before testing again. Each test makes several requests. |
@@ -271,7 +273,7 @@ When you change interface text in the code, run `python3 packaging/translations.
 ## Making a release
 
 1. Set the new version in `src/helloshard/__init__.py`, `packaging/debian/control`, the README's install steps, `CHANGELOG.md` and the releases in `packaging/io.github.SpiderX09.HelloShard.metainfo.xml`.
-2. Once the change is on `main` and its tests pass, push a tag: `git tag v2.18.0 && git push origin v2.18.0`.
+2. Once the change is on `main` and its tests pass, push a tag: `git tag v2.19.0 && git push origin v2.19.0`.
 
 GitHub then tests it, builds the package and the Flatpak, publishes the release and updates the apt repository. The repository lives in a release named `apt`, a prerelease that is never marked latest, because networks that block GitHub Pages usually still allow GitHub release downloads. A copy also goes to GitHub Pages for 2.2.0, which pointed there. The repository is signed with the key in the `APT_SIGNING_KEY` secret. Its public half is `packaging/apt/helloshard-archive-keyring.asc`, which the package installs, and the release fails if the two do not match.
 

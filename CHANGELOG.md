@@ -6,6 +6,14 @@ for its history. The Linux application has been rebranded from SNIper to
 HelloShard; saved preferences and proxy recovery files retain their old paths
 to keep existing installations working.
 
+## 2.19.0 — 2026-12-21
+
+- Find What Works distinguishes connection, TLS and HTTP timeouts. It
+  explains failed secure DNS lookups and HTTP 405 responses.
+- When one unsplit request is denied and the other succeeds, the summary
+  shows both status codes. A rate limit on any attempt pauses method
+  recommendations and learning for that test.
+
 ## 2.18.0 — 2026-12-21
 
 - When one side of a tunnel finishes sending, a stalled read or write on

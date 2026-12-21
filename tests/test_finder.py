@@ -242,6 +242,7 @@ def test_a_site_the_networks_dns_will_not_find_needs_no_splitting(certificate):
     results = finder.find(SITE, port=_site(certificate), context=context,
                           resolve=lambda *a, **k: "127.0.0.1", ordinary=no_answer)
     assert results[0].problem == finder.DNS
+    assert results[0].stage == "dns" and results[0].status == 0
     assert finder.verdict(results)[0] == "configured"
 
 
@@ -444,3 +445,59 @@ def test_tls_setup_failure_is_reported(certificate):
     result = finder.attempt(SITE, finder.DIRECT, 0, "127.0.0.1",
                             _site(certificate), FailedContext())
     assert not result.ok and result.problem == finder.TLS
+
+
+@pytest.mark.parametrize("handshake, expected", [(False, "tls-timeout"), (True, "no-http")])
+def test_timeout_reports_last_phase(certificate, handshake, expected):
+    server = ssl.SSLContext(ssl.PROTOCOL_TLS_SERVER)
+    server.load_cert_chain(certificate / f"{SITE}.pem", certificate / f"{SITE}.key")
+    client = finder._context()
+    client.load_verify_locations(certificate / f"{SITE}.pem")
+    release = threading.Event()
+    received = []
+
+    with socket.create_server(("127.0.0.1", 0)) as listener:
+        listener.settimeout(3)
+
+        def stall():
+            with listener.accept()[0] as raw:
+                raw.settimeout(3)
+                if handshake:
+                    with server.wrap_socket(raw, server_side=True) as conn:
+                        received.append(conn.recv(4096))
+                        release.wait(3)
+                else:
+                    release.wait(3)
+
+        thread = threading.Thread(target=stall, daemon=True)
+        thread.start()
+        try:
+            row = finder.attempt(SITE, finder.DIRECT, 0, "127.0.0.1",
+                                 listener.getsockname()[1], client, timeout=1)
+        finally:
+            release.set()
+            thread.join(4)
+    assert not thread.is_alive()
+    if handshake:
+        assert received[0].startswith(b"HEAD / HTTP/1.1\r\n")
+    assert row.problem == finder.TIMEOUT
+    assert row.stage == ("http" if handshake else "tls")
+    assert finder.verdict([row]) == (expected, None)
+
+
+def test_rate_limit_on_one_method_prevents_learning_another():
+    direct = finder.Attempt(finder.DIRECT, 0, False, 0.1, finder.RESET, stage="tls")
+    success = finder.Attempt(shaping.SPLIT_NAME, 2, True, 0.2, status=200)
+    limited = finder.Attempt(shaping.RECORDS, 2, False, 0.2, finder.HTTP, 429)
+    assert finder.verdict([direct, success, limited]) == (finder.HTTP, limited)
+
+
+def test_tcp_timeout_is_not_a_tls_failure():
+    row = finder.Attempt(finder.DIRECT, 0, False, 8, finder.TIMEOUT, stage="tcp")
+    assert finder.verdict([row]) == ("unreachable", None)
+
+
+def test_late_failure_does_not_hide_certificate_rejection():
+    invalid = finder.Attempt(finder.DIRECT, 0, False, 0.1, finder.INTERCEPTED, stage="tls")
+    late = finder.Attempt(shaping.RECORDS, 2, False, 8, finder.TIMEOUT, stage="http")
+    assert finder.verdict([invalid, late]) == ("intercepted", None)
