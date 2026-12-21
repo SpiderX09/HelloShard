@@ -106,6 +106,8 @@ find "$ROOT" -type d -exec chmod 0755 {} +
 find "$ROOT" -type f -exec chmod 0644 {} +
 chmod 0755 "$ROOT/usr/bin/helloshard"
 
+install -m 0755 "$PROJECT_DIR/packaging/debian/postinst" "$PROJECT_DIR/packaging/debian/postrm" "$ROOT/DEBIAN/"
+
 dpkg-deb --build --root-owner-group "$ROOT" "$BUILD_ROOT/$PACKAGE"
 install -m 0644 "$BUILD_ROOT/$PACKAGE" "$DEST_DIR/$PACKAGE"
 printf 'Built %s\n' "$DEST_DIR/$PACKAGE"

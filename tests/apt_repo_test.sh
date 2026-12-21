@@ -56,9 +56,36 @@ if ! grep -q "BADSIG" <<<"$output"; then
     exit 1
 fi
 
-# 4. Deleting the sources file stops updates, and reinstalling keeps it gone.
+# 4. Remove must not leave an active source without its signing key.
+#    Reinstall must preserve local changes, including the test URL.
+cp "$sources" "$work/edited.sources"
+dpkg --remove helloshard-linux
+test ! -e "$sources"
+test ! -e /usr/share/keyrings/helloshard-archive-keyring.asc
+dpkg --install "$work/next-dist"/*.deb
+cmp "$sources" "$work/edited.sources"
+
+# 5. Deleting the sources file stops updates, and reinstalling keeps it gone.
 rm "$sources"
 apt-get install -y --reinstall --allow-downgrades ./dist/*.deb >/dev/null
 test ! -e "$sources"
+
+dpkg --remove helloshard-linux
+dpkg --install ./dist/*.deb
+test ! -e "$sources"
+
+# 6. A fresh install after purge restores defaults. Interrupt the next
+#    upgrade between unpack and configure, then resume it.
+dpkg --purge helloshard-linux
+dpkg --install ./dist/*.deb
+cmp "$sources" packaging/apt/helloshard.sources
+dpkg --unpack "$work/next-dist"/*.deb
+test "$(dpkg-query -W -f='${db:Status-Status}' helloshard-linux)" = unpacked
+dpkg --configure helloshard-linux
+cmp "$sources" packaging/apt/helloshard.sources
+dpkg --remove helloshard-linux
+dpkg --purge helloshard-linux
+test ! -e /etc/apt/sources.list.d/.helloshard.sources.removed
+dpkg --install ./dist/*.deb
 
 echo "apt repository test passed"

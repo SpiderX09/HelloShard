@@ -55,17 +55,19 @@ HelloShard needs a GNOME desktop.
 
 ### Ubuntu 24.04 or 26.04
 
-Download `helloshard-linux_2.20.0_all.deb` from [Releases](https://github.com/SpiderX09/HelloShard/releases/latest), then run:
+Download `helloshard-linux_2.21.0_all.deb` from [Releases](https://github.com/SpiderX09/HelloShard/releases/latest), then run:
 
 ```sh
-sudo apt install "$HOME/Downloads/helloshard-linux_2.20.0_all.deb"
+sudo apt install "$HOME/Downloads/helloshard-linux_2.21.0_all.deb"
 ```
 
 Open **HelloShard** from your apps and press the power button.
 
 **Updates through APT.** The package adds HelloShard's signed apt repository, so new versions arrive with your other software updates. To get only manual updates instead, delete `/etc/apt/sources.list.d/helloshard.sources`.
 
-To remove HelloShard:
+After upgrading, quit and reopen HelloShard. Log out and back in to load the updated Quick Settings extension.
+
+Before removing HelloShard, turn off the proxy and quit the app. To remove the package and its APT configuration:
 
 ```sh
 sudo apt purge helloshard-linux
@@ -73,17 +75,17 @@ sudo apt purge helloshard-linux
 
 ### Other distributions: Flatpak
 
-On Fedora, Debian, Linux Mint, Arch and others with GNOME, use the Flatpak. Download `helloshard-linux_2.20.0_x86_64.flatpak` from [Releases](https://github.com/SpiderX09/HelloShard/releases/latest), then run:
+On Fedora, Debian, Linux Mint, Arch and others with GNOME, use the Flatpak. Download `helloshard-linux_2.21.0_x86_64.flatpak` from [Releases](https://github.com/SpiderX09/HelloShard/releases/latest), then run:
 
 ```sh
-flatpak install --user "$HOME/Downloads/helloshard-linux_2.20.0_x86_64.flatpak"
+flatpak install --user "$HOME/Downloads/helloshard-linux_2.21.0_x86_64.flatpak"
 ```
 
 HelloShard needs GNOME's shared runtime, which comes from Flathub, the main Flatpak store; HelloShard itself is not on Flathub. Flatpak usually offers to add Flathub while installing. If it says the runtime cannot be found instead, add Flathub first: `flatpak remote-add --user --if-not-exists flathub https://dl.flathub.org/repo/flathub.flatpakrepo`.
 
 The Flatpak does not update itself: the app tells you when a new version is out, and you install the new file the same way. Install either the Flatpak or the deb, not both; if both are installed, only one can run at a time.
 
-To remove it: `flatpak uninstall --user io.github.SpiderX09.HelloShard`.
+Turn off the proxy and quit HelloShard before removing it with `flatpak uninstall --user io.github.SpiderX09.HelloShard`.
 
 ## Run from source
 
