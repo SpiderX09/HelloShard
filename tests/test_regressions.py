@@ -87,6 +87,50 @@ def test_half_close_still_delivers_the_reply():
     assert _read_until_closed(client) == b"len=5000"
 
 
+@pytest.mark.parametrize("upload", [True, False], ids=["upload", "download"])
+def test_half_close_idle_time_starts_at_eof(monkeypatch, upload):
+    # Jump the relay clock while keeping socket timeouts on real time.
+    from types import SimpleNamespace
+
+    now = 0
+    monkeypatch.setattr(proxy, "time", SimpleNamespace(monotonic=lambda: now))
+    monkeypatch.setattr(proxy, "_POLL_SECONDS", 0.01)
+    client, left = socket.socketpair()
+    right, server = socket.socketpair()
+    sender, receiver = (client, server) if upload else (server, client)
+    with client, left, right, server:
+        client.settimeout(2)
+        server.settimeout(2)
+        worker = threading.Thread(target=proxy.relay, args=(left, right), daemon=True)
+        worker.start()
+        try:
+            receiver.sendall(b"ready")
+            assert sender.recv(5) == b"ready"
+            now += proxy.HALF_CLOSE_TIMEOUT + 1
+            sender.sendall(b"end")
+            sender.shutdown(socket.SHUT_WR)
+            assert _read_until_closed(receiver) == b"end"
+            # Several polls pass before the final reply starts.
+            assert not proxy._readable(sender, 0.1)
+            now += proxy.HALF_CLOSE_TIMEOUT - 1
+            receiver.sendall(b"a")
+            assert sender.recv(1) == b"a"
+            assert not proxy._readable(sender, 0.1)
+            now += 2
+            assert not proxy._readable(sender, 0.1)
+            receiver.sendall(b"b")
+            assert sender.recv(1) == b"b"
+            assert not proxy._readable(sender, 0.1)
+            # The remaining side never sends EOF. It must still time out.
+            now += proxy.HALF_CLOSE_TIMEOUT + 1
+            assert sender.recv(1) == b""
+        finally:
+            client.close()
+            server.close()
+            worker.join(2)
+        assert not worker.is_alive()
+
+
 def test_split_client_hello_is_reassembled():
     ours, theirs = socket.socketpair()
     record = b"\x16\x03\x01" + (600).to_bytes(2, "big") + b"\x01" + b"h" * 599

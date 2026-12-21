@@ -6,6 +6,12 @@ for its history. The Linux application has been rebranded from SNIper to
 HelloShard; saved preferences and proxy recovery files retain their old paths
 to keep existing installations working.
 
+## 2.17.0 — 2026-12-21
+
+- Long transfers through a tunnel can now receive a delayed final reply.
+  When one side finishes sending, the other gets the full two-minute idle
+  timeout. Further data resets that timer.
+
 ## 2.16.1 — 2026-12-21
 
 - Find What Works uses the running proxy’s settings even when edits are
