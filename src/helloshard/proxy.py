@@ -618,6 +618,12 @@ def handle_client(client, use_doh, frag, log_q, listen_port=None, doh_url=None, 
                   track=None, memory=None, skip=None):
     """Serve one client connection and refuse loops back to our own port."""
     try:
+        # Pass small messages on at once. Otherwise the kernel can hold one back
+        # for about 40 ms, until the browser acknowledges the one before it.
+        client.setsockopt(socket.IPPROTO_TCP, socket.TCP_NODELAY, 1)
+    except OSError:
+        pass  # only an optimisation
+    try:
         raw = b""
         header_deadline = time.monotonic() + REQUEST_HEADER_TIMEOUT
         while b"\r\n\r\n" not in raw:

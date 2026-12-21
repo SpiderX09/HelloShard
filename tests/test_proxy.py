@@ -89,6 +89,9 @@ def test_client_header_read_has_timeout_and_closes_slow_client():
             self.timeout = None
             self.closed = False
 
+        def setsockopt(self, *_args):
+            pass
+
         def settimeout(self, timeout):
             self.timeout = timeout
 
@@ -111,6 +114,9 @@ def test_header_timeout_is_a_total_deadline_not_an_idle_timeout(monkeypatch):
             self.timeouts = []
             self.closed = False
             self.reads = 0
+
+        def setsockopt(self, *_args):
+            pass
 
         def settimeout(self, timeout):
             self.timeouts.append(timeout)
@@ -137,6 +143,9 @@ def test_oversized_client_headers_receive_431():
         def __init__(self):
             self.sent = b""
             self.closed = False
+
+        def setsockopt(self, *_args):
+            pass
 
         def settimeout(self, _timeout):
             pass

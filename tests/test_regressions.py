@@ -74,6 +74,35 @@ def test_data_sent_with_connect_is_not_lost():
     assert client.recv(100) == b"got:early"
 
 
+def test_small_consecutive_messages_are_not_held_back():
+    # Without TCP_NODELAY towards the browser, the second message waits about
+    # 40 ms for the browser's delayed acknowledgement of the first.
+    def two_part_replies(sock):
+        # The site must not add the same delay itself.
+        sock.setsockopt(socket.IPPROTO_TCP, socket.TCP_NODELAY, 1)
+        while sock.recv(1):
+            sock.sendall(b"a")
+            time.sleep(0.002)  # keep the relay from reading both at once
+            sock.sendall(b"b")
+
+    client = _client()
+    _connect(client, _serve(two_part_replies))
+    waits = []
+    for _ in range(15):
+        started = time.monotonic()
+        client.sendall(b"?")
+        reply = b""
+        while len(reply) < 2:
+            chunk = client.recv(2 - len(reply))
+            assert chunk
+            reply += chunk
+        waits.append(time.monotonic() - started)
+        assert reply == b"ab"
+    client.close()
+    # The median ignores a few slow rounds on a busy computer.
+    assert sorted(waits)[len(waits) // 2] < 0.025, waits
+
+
 def test_half_close_still_delivers_the_reply():
     def reply_after_eof(sock):
         body = _read_until_closed(sock)
