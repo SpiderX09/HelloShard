@@ -210,32 +210,25 @@ def relay(client, remote, first=None, limit=None):
     `limit`, if given, is how many more client bytes belong to this request;
     anything past it ends the connection rather than reach the wrong server.
     """
-    # The other direction may have been silent throughout a long upload.
-    # Give it the full idle interval starting at EOF, renewed by each reply.
-    half_closed_at = None
+    upload_done = threading.Event()
+    download_done = threading.Event()
+    last_progress = 0.0
 
     def abort():
         _shutdown(client)
         _shutdown(remote)
 
-    def pump(src, dst, start=None, limit=None):
-        nonlocal half_closed_at
-        last = time.monotonic()
+    def pump(src, dst, done, peer_done, start=None, limit=None):
+        nonlocal last_progress
         try:
             if start is not None:
                 start()
+                last_progress = time.monotonic()
             while True:
-                if not _readable(src, _POLL_SECONDS):
-                    if (half_closed_at is not None
-                            and time.monotonic() - max(last, half_closed_at) >= HALF_CLOSE_TIMEOUT):
-                        abort()
-                        return
-                    continue
                 chunk = src.recv(BUFFER)
                 if not chunk:
-                    half_closed_at = time.monotonic()
                     _shutdown(dst, socket.SHUT_WR)
-                    return
+                    break
                 if limit is not None:
                     if len(chunk) > limit:
                         if limit:
@@ -244,15 +237,30 @@ def relay(client, remote, first=None, limit=None):
                         return
                     limit -= len(chunk)
                 dst.sendall(chunk)
-                last = time.monotonic()
+                last_progress = time.monotonic()
         except (OSError, ValueError):
             # A broken side must release the other one too, or its thread and
             # connection slot would stay blocked.
             abort()
+            return
+        finally:
+            done.set()
 
-    back = threading.Thread(target=pump, args=(remote, client), daemon=True)
+        # The remaining pump may be blocked inside recv or sendall, unable
+        # to check its own idle time. Watch it from the side that saw EOF.
+        # Earlier silence during a long transfer never counts against it.
+        closed_at = time.monotonic()
+        while not peer_done.is_set():
+            idle = time.monotonic() - max(closed_at, last_progress)
+            if idle >= HALF_CLOSE_TIMEOUT:
+                abort()
+                return
+            peer_done.wait(min(_POLL_SECONDS, HALF_CLOSE_TIMEOUT - idle))
+
+    back = threading.Thread(target=pump, args=(remote, client, download_done, upload_done),
+                            daemon=True)
     back.start()
-    pump(client, remote, first, limit)
+    pump(client, remote, upload_done, download_done, first, limit)
     back.join()
 
 

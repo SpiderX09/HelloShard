@@ -233,6 +233,21 @@ Its settings are in `~/.var/app/io.github.SpiderX09.HelloShard/config/sniper/`, 
 | `packaging/apt/` | The apt repository: builder, signing key, sources file |
 | `tests/` | Automated tests; `flatpak_test.sh` checks the installed Flatpak from outside its sandbox, and `shell_toggle_test.sh` clicks the Quick Settings toggle in a hidden GNOME Shell |
 
+## Testing long connections
+
+Run `python3 tests/endurance.py` from the source directory. The test uses
+loopback sockets and a private configuration, with desktop proxy changes
+stubbed out. It keeps one tunnel open during bursts of two-way transfers,
+clears network caches between bursts and stops the proxy with the tunnel
+still open. It checks the data and waits for threads, file descriptors and
+active connection counts to return to their starting values after each cycle.
+
+For a longer run, use `python3 tests/endurance.py --cycles 1 --rounds 3600 --pause 2`.
+The pauses alone take two hours. Each worker sends and receives four 32 KiB
+blocks per round by default. The printed CPU time and resident memory include
+the local test clients and servers. This test does not contact public sites,
+perform DNS lookups or change the computer’s network or power state.
+
 ## Translations
 
 HelloShard follows your desktop's language, or the one chosen in **Settings → Language**. It is available in English, German and Russian. The German and Russian translations have not yet been checked by native speakers; corrections are welcome in [Issues](https://github.com/SpiderX09/HelloShard/issues) or as a pull request.
@@ -256,7 +271,7 @@ When you change interface text in the code, run `python3 packaging/translations.
 ## Making a release
 
 1. Set the new version in `src/helloshard/__init__.py`, `packaging/debian/control`, the README's install steps, `CHANGELOG.md` and the releases in `packaging/io.github.SpiderX09.HelloShard.metainfo.xml`.
-2. Once the change is on `main` and its tests pass, push a tag: `git tag v2.17.0 && git push origin v2.17.0`.
+2. Once the change is on `main` and its tests pass, push a tag: `git tag v2.18.0 && git push origin v2.18.0`.
 
 GitHub then tests it, builds the package and the Flatpak, publishes the release and updates the apt repository. The repository lives in a release named `apt`, a prerelease that is never marked latest, because networks that block GitHub Pages usually still allow GitHub release downloads. A copy also goes to GitHub Pages for 2.2.0, which pointed there. The repository is signed with the key in the `APT_SIGNING_KEY` secret. Its public half is `packaging/apt/helloshard-archive-keyring.asc`, which the package installs, and the release fails if the two do not match.
 
