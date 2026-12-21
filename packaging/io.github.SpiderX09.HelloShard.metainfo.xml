@@ -93,6 +93,11 @@
     <control>touch</control>
   </supports>
   <releases>
+    <release version="2.20.0" date="2026-12-21">
+      <description>
+        <p>Press Ctrl+H to hide HelloShard while the proxy runs. The Debian package’s Quick Settings toggle now shows when the proxy is starting or stopping.</p>
+      </description>
+    </release>
     <release version="2.19.0" date="2026-12-21">
       <description>
         <p>Find What Works explains where a connection timed out and highlights different HTTP replies and request limits.</p>

@@ -18,7 +18,8 @@ from helloshard.i18n import N_
 UUID = "helloshard@spiderx09.github.io"
 
 # The extension's own text, as written in extension.js.
-TEXT = (N_("Open HelloShard"), N_("Proxy is on"), N_("Proxy is off"))
+TEXT = (N_("Open HelloShard"), N_("Proxy is on"), N_("Proxy is off"),
+        N_("Starting…"), N_("Stopping…"))
 
 
 def write_locale(folder):

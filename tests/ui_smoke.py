@@ -85,6 +85,8 @@ def steps():
     # Discoverable shortcuts and meaningful names on icon-only controls.
     yield from until(lambda: dialogs() is None)
     assert app.get_accels_for_action("win.shortcuts")
+    assert app.get_accels_for_action("win.hide")
+    assert not w.lookup_action("hide").get_enabled()
     w.lookup_action("shortcuts").activate(None)
     yield from until(lambda: dialogs() is not None)
     assert dialogs().get_title() == _("Keyboard Shortcuts")
@@ -129,7 +131,9 @@ def steps():
 
     w.set_port.set_value(free_port())
     w.lookup_action("toggle").activate(None)
+    assert not app.lookup_action("proxy").get_enabled()
     yield from until(lambda: w.state == ui.ON)
+    assert app.lookup_action("proxy").get_enabled()
     assert mode() == "'manual'"
     assert w.running_with.fallback is False, "ordinary DNS must be off by default"
 
@@ -458,9 +462,16 @@ def steps():
     actions("DescribeAll", None, "(a{s(bgav)})")
     yield from until(lambda: replies)
     assert w.state == ui.ON and replies[0].unpack()[0]["proxy"][2] == [True]
+    # An external stop makes the Keep Running choice obsolete.
+    w.close()
+    yield from until(lambda: isinstance(dialogs(), ui.Adw.AlertDialog))
+    yield 350
+    w.lookup_action("hide").activate(None)
+    assert w.get_visible()
     actions("SetState", GLib.Variant("(sva{sv})", ("proxy", GLib.Variant("b", False), {})),
             "()")
     yield from until(lambda: w.state == ui.OFF)
+    yield from until(lambda: dialogs() is None, seconds=2)
     assert mode() == "'none'" and w.get_visible()
     assert not app.lookup_action("proxy").get_state().get_boolean()
     actions("SetState", GLib.Variant("(sva{sv})", ("proxy", GLib.Variant("b", True), {})),
@@ -469,9 +480,16 @@ def steps():
     assert app.lookup_action("proxy").get_state().get_boolean()
     # Turned off while hidden: the app quits, as nothing is left to show.
     finished, app.finish = [], lambda: finished.append(True)
-    w.set_visible(False)
+    w.lookup_action("hide").activate(None)
+    assert not w.get_visible() and mode() == "'manual'"
+    app.activate()
+    yield from until(w.get_visible)
+    assert w.state == ui.ON
+    w.lookup_action("hide").activate(None)
     app.lookup_action("proxy").change_state(GLib.Variant("b", False))
+    assert not app.lookup_action("proxy").get_enabled()
     yield from until(lambda: finished)
+    assert app.lookup_action("proxy").get_enabled()
     del app.finish
     w.set_visible(True)
     w.lookup_action("toggle").activate(None)

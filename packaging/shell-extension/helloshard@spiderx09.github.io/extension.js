@@ -23,7 +23,7 @@ const ProxyToggle = GObject.registerClass({
 }, class ProxyToggle extends QuickMenuToggle {
     _init(icon) {
         super._init({title: 'HelloShard', gicon: icon, toggleMode: false});
-        this._on = false;
+        this._revision = 0;
 
         this.menu.setHeader(icon, 'HelloShard');
         const open = new PopupMenu.PopupMenuItem(_('Open HelloShard'));
@@ -37,23 +37,28 @@ const ProxyToggle = GObject.registerClass({
         this._changed = Gio.DBus.session.signal_subscribe(APP_ID, ACTIONS,
             'Changed', APP_PATH, null, Gio.DBusSignalFlags.NONE,
             (_conn, _sender, _path, _iface, _signal, params) => {
-                const state = params.deepUnpack()[2][ACTION];
-                if (state !== undefined)
-                    this._show(state.unpack());
+                const [, enabled, states] = params.deepUnpack();
+                if (states[ACTION] !== undefined || enabled[ACTION] !== undefined)
+                    this._show(states[ACTION]?.unpack() ?? this._on,
+                        enabled[ACTION] ?? this._enabled);
             });
         this._show(false);
     }
 
     _appeared() {
+        const revision = ++this._revision;
         Gio.DBus.session.call(APP_ID, APP_PATH, ACTIONS, 'Describe',
             new GLib.Variant('(s)', [ACTION]), new GLib.VariantType('((bgav))'),
             Gio.DBusCallFlags.NONE, -1, null, (conn, result) => {
                 try {
-                    const [, , state] = conn.call_finish(result).deepUnpack()[0];
-                    this._show(state.length > 0 && state[0].unpack());
+                    const [enabled, , state] = conn.call_finish(result).deepUnpack()[0];
+                    // A later signal or a disappearing app supersedes this snapshot.
+                    if (revision === this._revision)
+                        this._show(state.length > 0 && state[0].unpack(), enabled);
                 } catch (e) {
                     // A HelloShard older than 2.9 has no such action.
-                    this._show(false);
+                    if (revision === this._revision)
+                        this._show(false);
                 }
             });
     }
@@ -62,28 +67,44 @@ const ProxyToggle = GObject.registerClass({
         this._show(false);
     }
 
-    _show(on) {
+    _show(on, enabled = true) {
+        this._revision++;
         this._on = on;
-        this.checked = on;
-        this.subtitle = on ? _('Proxy is on') : _('Proxy is off');
-        this.emit('proxy-changed', on);
+        this._enabled = enabled;
+        // Keep the last settled state until the app finishes changing it.
+        this.checked = enabled ? on : !on;
+        if (enabled)
+            this.subtitle = on ? _('Proxy is on') : _('Proxy is off');
+        else
+            this.subtitle = on ? _('Starting…') : _('Stopping…');
+        this.emit('proxy-changed', this.checked);
     }
 
     _toggle() {
-        this.checked = this._on;    // until HelloShard reports the change
+        if (!this._enabled)
+            return;
+        const requested = !this._on;
+        const revision = this._revision;
         // Ask HelloShard even when it seems not to run: it may have just
         // started. Only if nothing answers, start it.
         Gio.DBus.session.call(APP_ID, APP_PATH, ACTIONS, 'SetState',
-            new GLib.Variant('(sva{sv})', [ACTION, new GLib.Variant('b', !this._on), {}]),
+            new GLib.Variant('(sva{sv})', [ACTION, new GLib.Variant('b', requested), {}]),
             null, Gio.DBusCallFlags.NO_AUTO_START, -1, null, (conn, result) => {
                 try {
                     conn.call_finish(result);
                 } catch (e) {
                     if (e.matches(Gio.DBusError, Gio.DBusError.SERVICE_UNKNOWN) ||
-                        e.matches(Gio.DBusError, Gio.DBusError.NAME_HAS_NO_OWNER))
-                        this._startApp();
-                    else
+                        e.matches(Gio.DBusError, Gio.DBusError.NAME_HAS_NO_OWNER)) {
+                        // Losing the app during an off request already satisfies it.
+                        if (revision === this._revision) {
+                            if (requested)
+                                this._startApp();
+                            else
+                                this._show(false);
+                        }
+                    } else {
                         logError(e, 'HelloShard');
+                    }
                 }
             });
     }
@@ -114,6 +135,7 @@ const ProxyToggle = GObject.registerClass({
     }
 
     destroy() {
+        this._revision++;
         Gio.bus_unwatch_name(this._watch);
         Gio.DBus.session.signal_unsubscribe(this._changed);
         super.destroy();
