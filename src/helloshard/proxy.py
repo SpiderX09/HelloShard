@@ -210,28 +210,30 @@ def relay(client, remote, first=None, limit=None):
     `limit`, if given, is how many more client bytes belong to this request;
     anything past it ends the connection rather than reach the wrong server.
     """
-    half_closed = threading.Event()
+    # The other direction may have been silent throughout a long upload.
+    # Give it the full idle interval starting at EOF, renewed by each reply.
+    half_closed_at = None
 
     def abort():
-        half_closed.set()
         _shutdown(client)
         _shutdown(remote)
 
     def pump(src, dst, start=None, limit=None):
+        nonlocal half_closed_at
         last = time.monotonic()
         try:
             if start is not None:
                 start()
             while True:
                 if not _readable(src, _POLL_SECONDS):
-                    if (half_closed.is_set()
-                            and time.monotonic() - last >= HALF_CLOSE_TIMEOUT):
+                    if (half_closed_at is not None
+                            and time.monotonic() - max(last, half_closed_at) >= HALF_CLOSE_TIMEOUT):
                         abort()
                         return
                     continue
                 chunk = src.recv(BUFFER)
                 if not chunk:
-                    half_closed.set()
+                    half_closed_at = time.monotonic()
                     _shutdown(dst, socket.SHUT_WR)
                     return
                 if limit is not None:
