@@ -1,6 +1,7 @@
 """Resolve names with secure DNS, caching and optional ordinary DNS fallback."""
 from __future__ import annotations
 
+import errno
 import os
 import socket
 import base64
@@ -23,6 +24,7 @@ from helloshard.config import (
     DOH_TIMEOUT,
     DOH_ATTEMPT_TIMEOUT,
     DOH_RETRY_AFTER,
+    DOH_RETRY_MAX,
     DNS_TTL_MAX,
     UDP_DNS_TIMEOUT,
     RESOLVE_BUDGET,
@@ -109,8 +111,9 @@ def _neg_cache_put(hostname, reason, ttl):
             _dns_neg_cache.popitem(last=False)
 
 
-# Built-in DoH servers that failed lately, and until when they are tried last.
-_doh_retry_at: "dict[str, float]" = {}
+# Built-in DoH servers that failed lately: until when they are tried last,
+# how long the next such spell lasts, and whether a lookup is trying it now.
+_doh_retry_at: "dict[str, tuple[float, float, bool]]" = {}
 
 
 def clear_caches():
@@ -132,13 +135,25 @@ def _doh_mark(server, ok):
             return
         if ok:
             _doh_retry_at.pop(server, None)
-        else:
-            _doh_retry_at[server] = time.monotonic() + DOH_RETRY_AFTER
+            return
+        _until, spell, trying = _doh_retry_at.get(server, (0.0, DOH_RETRY_AFTER, True))
+        if trying:              # lookups that fail together count once
+            _doh_retry_at[server] = (time.monotonic() + spell,
+                                     min(spell * 2, DOH_RETRY_MAX), False)
 
 
 def _doh_demoted(server):
+    """Whether to try this server last. Once its time is up, one lookup finds
+    out whether it answers again, while the others keep avoiding it."""
     with _dns_lock:
-        return time.monotonic() < _doh_retry_at.get(server, 0.0)
+        entry = _doh_retry_at.get(server)
+        if entry is None:
+            return False
+        now = time.monotonic()
+        if now < entry[0]:
+            return True
+        _doh_retry_at[server] = (now + DOH_TIMEOUT, entry[1], True)
+        return False
 
 
 # Secure lookups that failed in a row, for the interface to warn about.
@@ -212,12 +227,26 @@ def _system_lookup(hostname):
 
 
 def _negative_error(hostname, reason):
-    """gaierror for an authoritative negative answer ('nxdomain' / 'noaddr')."""
-    if reason == "nxdomain":
+    """gaierror for a cached negative ('nxdomain' / 'noaddr' / 'servfail')."""
+    if reason == "servfail":
+        msg = f"the DNS records of {hostname} cannot be read (SERVFAIL)"
+    elif reason == "nxdomain":
         msg = f"{hostname} does not exist (NXDOMAIN)"
     else:
         msg = f"{hostname} has no usable address (no A or AAAA record)"
     return socket.gaierror(getattr(socket, "EAI_NONAME", -2), msg)
+
+
+class BlockedByDNS(socket.gaierror):
+    """The DNS service answered 0.0.0.0 or ::, its way of blocking a name."""
+
+
+def _refuse_blocked(hostname, ip):
+    # Connecting there would reach this computer: Linux takes the unspecified
+    # address for itself, so a blocked site would open whatever runs here.
+    if ip in ("0.0.0.0", "::"):
+        raise BlockedByDNS(getattr(socket, "EAI_NONAME", -2),
+                           f"{hostname} is blocked by the DNS service")
 
 
 def _no_route_error(hostname, ip):
@@ -282,6 +311,24 @@ def _family_usable(family):
     return usable
 
 
+def is_stranded(address):
+    """True if this computer lost `address`, one of its own, and has another
+    way out by now. During a short outage the same address may still return."""
+    family = socket.AF_INET6 if ":" in address else socket.AF_INET
+    if _is_local_address(family, address):
+        return False
+    return _family_usable(socket.AF_INET) or _family_usable(socket.AF_INET6)
+
+
+def _is_local_address(family, address):
+    try:
+        with socket.socket(family, socket.SOCK_DGRAM) as probe:
+            probe.bind((address, 0))
+    except OSError as exc:
+        return exc.errno != errno.EADDRNOTAVAIL
+    return True
+
+
 def _skip_unroutable(server_ip):
     """True if this resolver's address family has no route while the other one
     does — skipping it avoids a guaranteed network-unreachable error. When
@@ -330,7 +377,8 @@ _DNS_TYPE_SOA  = 6
 _DNS_OK             = 0   # positive answer — payload is (ip, ttl)
 _DNS_NXDOMAIN       = 1   # RCODE 3: the name does not exist (all record types)
 _DNS_NODATA         = 2   # RCODE 0, no answer of the queried type
-_DNS_TRANSPORT_FAIL = 3   # SERVFAIL / malformed / timeout / no usable reply
+_DNS_TRANSPORT_FAIL = 3   # malformed / timeout / no usable reply
+_DNS_SERVFAIL       = 4   # the resolver answered that it could not look it up
 
 # Negative answers are cached with the SOA minimum TTL when the authority
 # section provides one (RFC 2308), clamped to these bounds; without a SOA a
@@ -338,6 +386,7 @@ _DNS_TRANSPORT_FAIL = 3   # SERVFAIL / malformed / timeout / no usable reply
 _NEG_TTL_DEFAULT = 30
 _NEG_TTL_MIN     = 15
 _NEG_TTL_MAX     = 600
+_SERVFAIL_TTL    = 5     # it may pass, so only spare the browser's quick retries
 
 _MIN_ATTEMPT_SECS = 0.2   # skip a server when less budget than this remains
 
@@ -399,7 +448,9 @@ def _parse_dns_response(buf, expected_tid, want_type=_DNS_TYPE_A, question=None,
       (_DNS_OK, (ip, ttl))          — first record of want_type found
       (_DNS_NXDOMAIN, neg_ttl)      — RCODE 3: the name does not exist
       (_DNS_NODATA, neg_ttl)        — name exists, no record of want_type
-      (_DNS_TRANSPORT_FAIL, None)   — malformed / mismatched / server failure
+      (_DNS_SERVFAIL, None)         — RCODE 2: the resolver could not find out
+                                      (only when `question` is given)
+      (_DNS_TRANSPORT_FAIL, None)   — malformed / mismatched / refused
 
     NXDOMAIN and NODATA are *authoritative* negatives — whether they may be
     trusted is the caller's decision (DoH yes, plain UDP/TCP no). Never
@@ -417,8 +468,11 @@ def _parse_dns_response(buf, expected_tid, want_type=_DNS_TYPE_A, question=None,
         nxdomain = True
     elif rcode == 0:
         nxdomain = False
+    elif (rcode == 2 and question is not None
+          and buf[12:12 + len(question)].lower() == question.lower()):
+        return _DNS_SERVFAIL, None
     else:
-        return fail                  # SERVFAIL, REFUSED, ... — not an answer
+        return fail                  # REFUSED, ... — not an answer
     off = 12
     off = _skip_name(buf, off)
     if off + 4 > len(buf):
@@ -641,6 +695,7 @@ def _doh_lookup(hostname, qtype_name, qtype_num, log_q, deadline=None,
     """
     last_err = None
     cert_failures = 0
+    servfails = 0
     if custom_doh_url:
         custom_doh_url = validate_custom_doh_url(custom_doh_url)
         parsed = urlsplit(custom_doh_url)
@@ -705,6 +760,14 @@ def _doh_lookup(hostname, qtype_name, qtype_num, log_q, deadline=None,
                 continue
             outcome, data = _parse_dns_response(body, tid, qtype_num, pkt[12:], True)
             _doh_mark(srv, outcome != _DNS_TRANSPORT_FAIL)
+            if outcome == _DNS_SERVFAIL:
+                # The resolver works; the site's own DNS does not, often because
+                # its DNSSEC signatures are broken. A second one may know better.
+                servfails += 1
+                log_q.put(("DEBUG", f"DoH  {hostname} {qtype_name}: SERVFAIL  [{display}]"))
+                if servfails == 2:
+                    break
+                continue
             if outcome == _DNS_OK:
                 ip, ttl = data
                 log_q.put(("DEBUG",
@@ -737,6 +800,11 @@ def _doh_lookup(hostname, qtype_name, qtype_num, log_q, deadline=None,
                        f"{type(e).__name__}"))
             _doh_mark(srv, False)
             last_err = e
+    if servfails:
+        _note_doh(True)
+        if custom_doh_url or servfails == 2:
+            return _DNS_SERVFAIL, _SERVFAIL_TTL
+        return _DNS_TRANSPORT_FAIL, None
     if last_err is not None:
         if cert_failures:
             log_q.put(("WARNING",
@@ -769,12 +837,15 @@ def resolve_doh(hostname, use_doh, log_q, custom_doh_url=None,
     if use_doh:
         listed = _hosts_names().get(hostname.rstrip(".").lower())
         if listed is not None:
+            _refuse_blocked(hostname, listed)
             return listed
         if _is_local_name(hostname):
             return _system_lookup(hostname)
     ip = _resolve_shared(hostname, use_doh, log_q, custom_doh_url,
                          allow_fallback)
-    return _routable_or_raise(hostname, ip[0] if isinstance(ip, tuple) else ip, log_q)
+    ip = ip[0] if isinstance(ip, tuple) else ip
+    _refuse_blocked(hostname, ip)
+    return _routable_or_raise(hostname, ip, log_q)
 
 
 _inflight: "dict[tuple, Future]" = {}
@@ -866,6 +937,9 @@ def _resolve_name(hostname, use_doh, log_q, custom_doh_url=None,
         if a_outcome == _DNS_NXDOMAIN:
             _neg_cache_put(cache_key, "nxdomain", a_data)
             raise _negative_error(hostname, "nxdomain")
+        if a_outcome == _DNS_SERVFAIL:
+            _neg_cache_put(cache_key, "servfail", a_data)
+            raise _negative_error(hostname, "servfail")
         if a_outcome == _DNS_NODATA:
             aaaa_outcome, aaaa_data = _doh_lookup(
                 hostname, "AAAA", _DNS_TYPE_AAAA, log_q, deadline=deadline,
@@ -877,6 +951,9 @@ def _resolve_name(hostname, use_doh, log_q, custom_doh_url=None,
             if aaaa_outcome == _DNS_NXDOMAIN:
                 _neg_cache_put(cache_key, "nxdomain", aaaa_data)
                 raise _negative_error(hostname, "nxdomain")
+            if aaaa_outcome == _DNS_SERVFAIL:
+                _neg_cache_put(cache_key, "servfail", aaaa_data)
+                raise _negative_error(hostname, "servfail")
             if aaaa_outcome == _DNS_NODATA:
                 _neg_cache_put(cache_key, "noaddr", min(a_data, aaaa_data))
                 raise _negative_error(hostname, "noaddr")
@@ -903,6 +980,12 @@ def _resolve_name(hostname, use_doh, log_q, custom_doh_url=None,
         _neg_cache_put(cache_key, "nxdomain", a_data)
         log_q.put(("DEBUG", f"DoH NXDOMAIN for {hostname} — failing fast, no fallback"))
         raise _negative_error(hostname, "nxdomain")
+
+    if a_outcome == _DNS_SERVFAIL:
+        # Two resolvers agree. Ordinary DNS must not override it either: a bad
+        # signature is exactly what a forged answer would cause.
+        _neg_cache_put(cache_key, "servfail", a_data)
+        raise _negative_error(hostname, "servfail")
 
     a_nodata = a_outcome == _DNS_NODATA
     if a_nodata:
@@ -949,6 +1032,9 @@ def _resolve_name(hostname, use_doh, log_q, custom_doh_url=None,
         _neg_cache_put(cache_key, "nxdomain", aaaa_data)
         log_q.put(("DEBUG", f"DoH NXDOMAIN for {hostname} — failing fast, no fallback"))
         raise _negative_error(hostname, "nxdomain")
+    if aaaa_outcome == _DNS_SERVFAIL:
+        _neg_cache_put(cache_key, "servfail", aaaa_data)
+        raise _negative_error(hostname, "servfail")
     if aaaa_outcome == _DNS_NODATA and a_nodata:
         # Both families authoritatively answered: the name exists but has
         # neither an A nor an AAAA record. Nothing below can change that.
@@ -1000,6 +1086,7 @@ def connection_targets(host, secure, log_q, url, fallback):
     if secure:
         listed = _hosts_names().get(host.rstrip(".").lower())
         if listed:
+            _refuse_blocked(host, listed)
             return (listed,), False
     if not secure or _is_local_name(host):
         info = socket.getaddrinfo(host, None, type=socket.SOCK_STREAM)
@@ -1007,12 +1094,12 @@ def connection_targets(host, secure, log_q, url, fallback):
                                   if family in (socket.AF_INET, socket.AF_INET6)))
         if not ips:
             raise socket.gaierror(f"no usable address for {host}")
+        _refuse_blocked(host, ips[0])
         return ips, False
 
     result = _resolve_shared(host, True, log_q, url, fallback)
     ips = result if isinstance(result, tuple) else (result,)
-    if ips[0] in ("0.0.0.0", "::"):
-        return ips[:1], False
+    _refuse_blocked(host, ips[0])
     if _skip_unroutable(ips[0]):
         if ":" in ips[0]:
             raise _no_route_error(host, ips[0])
@@ -1033,9 +1120,10 @@ def ipv6_targets(host, url, log_q, deadline):
         if outcome == _DNS_OK:
             ips, ttl = data
             result = ips if isinstance(ips, tuple) else (ips,)
+            result = tuple(ip for ip in result if ip != "::")
             _cache_put(key, result, ttl)
             return result
-        if outcome == _DNS_NODATA:
+        if outcome in (_DNS_NODATA, _DNS_SERVFAIL):
             _cache_put(key, (), data)
         return ()
 

@@ -11,7 +11,7 @@ from helloshard.activity import ActivityBuffer
 from helloshard.config import MAX_CONNECTIONS
 from helloshard.proxy import handle_client
 from helloshard.doh import close_idle
-from helloshard.dns import clear_caches, validate_custom_doh_url
+from helloshard.dns import clear_caches, is_stranded, validate_custom_doh_url
 from helloshard.shaping import describe
 from helloshard.linuxproxy import (
     UnrecordableProxyValue, proxy_enable, proxy_restore, proxy_update_skip,
@@ -93,6 +93,23 @@ class _Connections:
             socks = list(self._sockets)
         for sock in socks:
             self._hang_up(sock)
+
+    def close_stranded(self):
+        """End the connections whose own address this computer no longer has,
+        and return how many there were."""
+        with self._lock:
+            socks = list(self._sockets)
+        stranded = []
+        for sock in socks:
+            try:
+                address = sock.getsockname()[0]
+            except OSError:
+                continue
+            if address and is_stranded(address):
+                stranded.append(sock)
+        for sock in stranded:
+            self._hang_up(sock)
+        return len(stranded)
 
     @staticmethod
     def _hang_up(sock):
@@ -254,6 +271,14 @@ class ProxyServer:
             except (OSError, RuntimeError, subprocess.SubprocessError) as exc:
                 self.log_q.put(("WARNING", f"Could not update the sites that skip HelloShard: {exc}"))
                 return False
+
+    def network_changed(self):
+        """Let go of connections made through a network that is gone, so apps
+        open new ones now instead of waiting for replies that cannot come."""
+        ended = self._conns.close_stranded()
+        if ended:
+            self.log_q.put(("INFO", "The network changed; ended connections "
+                                    f"from the previous one: {ended}"))
 
     def skips(self, host):
         return skiplist.matches(host, self.skip)

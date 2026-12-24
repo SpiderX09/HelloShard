@@ -16,12 +16,14 @@ RESOLVE_BUDGET  = 6.0     # seconds — wall-clock cap for resolving ONE name
                           # TCP connect to the already-resolved IP)
 DOH_ATTEMPT_TIMEOUT = 1.5 # cap per built-in DoH server, so one blackholed server
                           # cannot use up the whole budget
-DOH_RETRY_AFTER = 120.0   # seconds a failed DoH server is tried last
+DOH_RETRY_AFTER = 120.0   # seconds a failed DoH server is tried last, at first
+DOH_RETRY_MAX = 960.0     # and at most, doubling each time it fails again
 DNS_CACHE_MAX   = 1024
 DNS_TTL_MAX     = 86400   # never trust one DNS answer for longer than a day
 REPLY_WAIT = 6.0           # Automatic: how long a site may take to answer a ClientHello
 CLIENT_HELLO_TIMEOUT = 3.0   # wait for the rest of a split ClientHello
 HALF_CLOSE_TIMEOUT = 120.0   # idle time allowed once one side has finished
+UNACKED_TIMEOUT = 120.0      # how long a site may leave sent data unacknowledged
 MAX_CONNECTIONS = 256     # cap on concurrent handler threads (see accept loop)
 # IP-based DoH servers — no domain resolution needed, immune to DNS poisoning.
 #
