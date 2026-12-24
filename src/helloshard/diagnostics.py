@@ -32,6 +32,7 @@ _KINDS = (
     ("Could not update the sites", "skip list update failed"),
     ("Could not check for leftover proxy", "recovery check failed"),
     (", trying ", "method retry"),
+    ("stopped partway", "connection cut off"),
     ("host does not exist", "site does not exist"),
     ("NXDOMAIN", "site does not exist"),
     ("no IPv4/IPv6 address", "site has no address"),

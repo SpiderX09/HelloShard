@@ -39,17 +39,27 @@ def parse_version(text):
     return tuple(int(part) for part in match.groups()) if match else None
 
 
-def newer_version(timeout=10):
+class CheckFailed(Exception):
+    """GitHub could not be asked, or gave no usable answer."""
+
+
+def newer_version(proxy=None, timeout=10):
     """The latest version as text if it is newer than this one, else None.
-    Never raises: being offline, or GitHub being blocked, is not a problem."""
+    `proxy` is HelloShard's own address while it is on, because GitHub may be
+    one of the sites the network blocks. Raises CheckFailed."""
     request = urllib.request.Request(_API_URL, headers={
         "Accept": "application/vnd.github+json", "User-Agent": "HelloShard"})
     try:
-        with urllib.request.urlopen(request, timeout=timeout) as reply:
+        # Without an address, this follows the environment as urlopen() does.
+        opener = urllib.request.build_opener(
+            *([urllib.request.ProxyHandler({"https": f"http://{proxy}"})] if proxy else []))
+        with opener.open(request, timeout=timeout) as reply:
             data = json.loads(reply.read(_MAX_REPLY))
         latest = parse_version(data.get("tag_name"))
-    except Exception:
-        return None
-    if latest is None or latest <= parse_version(__version__):
+    except Exception as exc:
+        raise CheckFailed(type(exc).__name__) from exc
+    if latest is None:
+        raise CheckFailed("unexpected answer")
+    if latest <= parse_version(__version__):
         return None
     return ".".join(str(part) for part in latest)

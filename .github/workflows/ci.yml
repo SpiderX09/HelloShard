@@ -18,7 +18,7 @@ jobs:
     env:
       DEBIAN_FRONTEND: noninteractive
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
       - name: Install tools
         run: |
           apt-get update
@@ -46,6 +46,27 @@ jobs:
             dbus-run-session -- xvfb-run -a python3 tests/ui_smoke.py
           HELLOSHARD_TEST_LANGUAGE=ru GSK_RENDERER=cairo \
             dbus-run-session -- xvfb-run -a python3 tests/ui_smoke.py
+  packets:
+    name: Packets on a slow link
+    # On the runner itself: containers may not create network namespaces.
+    runs-on: ubuntu-24.04
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
+      - name: Install tools
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y --no-install-recommends python3-pytest openssl iproute2
+          # The delay these tests need is a kernel module kept in a separate package.
+          sudo modprobe sch_netem || {
+            sudo apt-get install -y --no-install-recommends "linux-modules-extra-$(uname -r)"
+            sudo modprobe sch_netem
+          }
+          # Ubuntu's runners keep programs from using user namespaces.
+          sudo sysctl -w kernel.apparmor_restrict_unprivileged_userns=0
+      - name: Check what really goes over the wire, and simulated filters
+        env:
+          HELLOSHARD_NEED_NETNS: "1"
+        run: /usr/bin/python3 -m pytest tests/test_audit.py tests/test_cut_off.py tests/test_finder.py
   toggle:
     name: Quick Settings toggle, Ubuntu ${{ matrix.ubuntu }}
     runs-on: ubuntu-latest
@@ -58,7 +79,7 @@ jobs:
     env:
       DEBIAN_FRONTEND: noninteractive
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
       - name: Install GNOME Shell
         run: |
           apt-get update
@@ -86,7 +107,7 @@ jobs:
     name: Flatpak build
     runs-on: ubuntu-24.04
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
       - name: Install flatpak-builder
         run: |
           sudo apt-get update
@@ -122,7 +143,7 @@ jobs:
           lint appstream packaging/io.github.SpiderX09.HelloShard.metainfo.xml
           lint builddir build
           lint repo repo
-      - uses: actions/upload-artifact@v4
+      - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4.6.2
         with:
           name: flatpak
           path: helloshard.flatpak
@@ -132,8 +153,8 @@ jobs:
     needs: flatpak
     runs-on: ubuntu-24.04
     steps:
-      - uses: actions/checkout@v4
-      - uses: actions/download-artifact@v4
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
+      - uses: actions/download-artifact@d3f86a106a0bac45b974a628896c90dbdf5c8093 # v4.3.0
         with:
           name: flatpak
       - name: Install Flatpak and the GNOME runtime

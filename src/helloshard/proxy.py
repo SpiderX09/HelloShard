@@ -18,9 +18,11 @@ from concurrent.futures import Future
 
 from helloshard.config import (
     BUFFER, CLIENT_HELLO_TIMEOUT, CONNECT_TIMEOUT, HALF_CLOSE_TIMEOUT,
-    REPLY_WAIT, REQUEST_HEADER_TIMEOUT, UNACKED_TIMEOUT, _HOP_BY_HOP,
+    REPLY_LIMIT, REQUEST_HEADER_TIMEOUT, RETRY_LIMIT, STALL_WAIT, UNACKED_TIMEOUT,
+    _HOP_BY_HOP,
 )
 from helloshard import dns
+from helloshard.records import Records
 from helloshard.shaping import AUTO, METHODS, PIECES, USES_PIECE_SIZE, send_hello
 
 _POLL_SECONDS = 15.0
@@ -83,10 +85,10 @@ def _start_ipv6(host, url, log_q, deadline):
     return result
 
 
-def connect_remote(host, port, use_doh, log_q, doh_url=None, fallback=False):
+def connect_remote(host, port, use_doh, log_q, doh_url=None, fallback=False, timeout=None):
     """Stagger TCP attempts within one deadline. Only the winner carries data."""
     ips, need_v6 = dns.connection_targets(host, use_doh, log_q, doh_url, fallback)
-    deadline = time.monotonic() + CONNECT_TIMEOUT
+    deadline = time.monotonic() + (CONNECT_TIMEOUT if timeout is None else timeout)
     if not ips and need_v6:
         # No IPv4 route. IPv6 is required even if all optional workers are busy.
         ips = dns.ipv6_targets(host, doh_url, log_q, deadline)
@@ -196,13 +198,15 @@ def _shutdown(sock, how=socket.SHUT_RDWR):
     except OSError: pass
 
 
-def relay(client, remote, first=None, limit=None):
+def relay(client, remote, first=None, limit=None, records=None, cut_off=None):
     """Copy bytes both ways until both sides finish, or either side breaks.
 
     The remote is read from the start, because some protocols (SSH, SMTP)
     speak server-first. `first`, if given, sends the client's opening bytes.
     `limit`, if given, is how many more client bytes belong to this request;
     anything past it ends the connection rather than reach the wrong server.
+    `cut_off()` is called once if the remote, followed by `records`, falls
+    silent or breaks off in the middle of a TLS record.
     """
     upload_done = threading.Event()
     download_done = threading.Event()
@@ -212,17 +216,28 @@ def relay(client, remote, first=None, limit=None):
         _shutdown(client)
         _shutdown(remote)
 
-    def pump(src, dst, done, peer_done, start=None, limit=None):
+    def pump(src, dst, done, peer_done, start=None, limit=None, records=None):
         nonlocal last_progress
+        told = records is None
         try:
             if start is not None:
                 start()
                 last_progress = time.monotonic()
             while True:
-                chunk = src.recv(BUFFER)
+                if not told and records.partial and not _readable(src, STALL_WAIT):
+                    told = True
+                    cut_off()
+                try:
+                    chunk = src.recv(BUFFER)
+                except ConnectionResetError:
+                    if not told and records.partial:
+                        cut_off()
+                    raise
                 if not chunk:
                     _shutdown(dst, socket.SHUT_WR)
                     break
+                if records is not None:
+                    records.feed(chunk)
                 if limit is not None:
                     if len(chunk) > limit:
                         if limit:
@@ -252,7 +267,7 @@ def relay(client, remote, first=None, limit=None):
             peer_done.wait(min(_POLL_SECONDS, HALF_CLOSE_TIMEOUT - idle))
 
     back = threading.Thread(target=pump, args=(remote, client, download_done, upload_done),
-                            daemon=True)
+                            kwargs={"records": records}, daemon=True)
     back.start()
     pump(client, remote, upload_done, download_done, first, limit)
     back.join()
@@ -297,13 +312,15 @@ def _first_to_speak(client, remote, early):
     return "client" if client.fileno() in ready else "remote"
 
 
-def _automatic(client, remote, host, port, frag, log_q, early, connect, track, memory):
+def _automatic(client, remote, host, port, frag, log_q, early, connect, track, memory,
+               records):
     """Send the ClientHello each way in turn until the site answers.
 
-    Returns (remote, start) to relay, or (None, None) when nothing got through
-    and the client has been answered. A server that answers with anything but
-    a TLS handshake, or not at all, or resets, counts as blocked; the
-    connection is replaced by a fresh one for the next try.
+    Returns (remote, start) to relay, or (None, None) when nothing got through.
+    A connection that is reset, or answered with anything but a TLS handshake,
+    has failed, and the next method starts at once on a fresh one. One that
+    stays silent may only be slow: the next method starts beside it, and the
+    first to be answered wins. All of them share one time limit.
     """
     if _first_to_speak(client, remote, early) == "remote":
         return remote, None
@@ -316,43 +333,72 @@ def _automatic(client, remote, host, port, frag, log_q, early, connect, track, m
     hello, rest = first[:size], first[size:]
     known = memory.get(host) is not None
     tries = memory.order(host, frag)
-    reply = None
-    for index, (method, piece) in enumerate(tries):
-        if index:
+    limit = RETRY_LIMIT if memory.failed_lately(host) else REPLY_LIMIT
+    share = limit / len(tries)
+    deadline = time.monotonic() + limit
+    waiting = {}                # descriptor: (socket, index of its method)
+    poller = select.poll()
+    refusal = None              # the last (socket, reply) that was no handshake
+    index = 0
+    next_at = 0.0
+
+    def moving_on(tried, why):
+        if tried + 1 == index < len(tries):
+            log_q.put(("WARNING", f"{host}: {_method_name(*tries[tried])} {why}, "
+                                  f"trying {_method_name(*tries[index])}"))
+
+    while (now := time.monotonic()) < deadline and (waiting or index < len(tries)):
+        if index < len(tries) and now >= next_at:
+            if index:
+                if waiting and next_at:
+                    moving_on(index - 1, "got no answer")
+                try:
+                    remote = connect(min(share, deadline - now))
+                except Exception as e:
+                    _log_failure(log_q, host, port, e)
+                    index = len(tries)      # the site itself cannot be reached now
+                    continue
+                track(remote)
+            tried, index = index, index + 1
+            next_at = time.monotonic() + share
             try:
-                remote = connect()
-            except Exception as e:
-                _log_failure(log_q, host, port, e)
-                return None, None
-            track(remote)
-        try:
-            send_hello(remote, hello, method, piece)
-            if rest:
-                remote.sendall(rest)
-            reply = remote.recv(BUFFER) if _readable(remote, REPLY_WAIT) else None
-        except OSError:
-            reply = b""
-        if reply and reply[:1] == b"\x16":
-            if (index or known) and memory.worked(host, method, piece):
-                log_q.put(("INFO", f"{host}: {_method_name(method, piece)} gets "
-                                   "through, remembered for this site"))
-            elif known:
-                log_q.put(("DEBUG", f"{host}: using {_method_name(method, piece)} (learned)"))
-            client.sendall(reply)
-            return remote, None
-        last = index + 1 == len(tries)
-        if not last:
-            why = "got no answer" if reply is None else "failed"
-            log_q.put(("WARNING", f"{host}: {_method_name(method, piece)} {why}, "
-                                  f"trying {_method_name(*tries[index + 1])}"))
-        if not (last and reply):
-            try: remote.close()
-            except OSError: pass
+                send_hello(remote, hello, *tries[tried])
+                if rest:
+                    remote.sendall(rest)
+            except OSError:
+                pass                        # reading it reports the same
+            waiting[remote.fileno()] = (remote, tried)
+            poller.register(remote, select.POLLIN)
+        wake = min(deadline, next_at) if index < len(tries) else deadline
+        for fd, _event in poller.poll(max(0, wake - time.monotonic()) * 1000):
+            sock, tried = waiting.pop(fd)
+            poller.unregister(fd)
+            try:
+                reply = sock.recv(BUFFER)
+            except OSError:
+                reply = b""
+            if reply[:1] == b"\x16":
+                name = _method_name(*tries[tried])
+                if memory.worked(host, *tries[tried]):
+                    log_q.put(("INFO", f"{host}: {name} gets through, "
+                                       "remembered for this site"))
+                elif known:
+                    log_q.put(("DEBUG", f"{host}: using {name} (learned)"))
+                records.feed(reply)
+                client.sendall(reply)
+                return sock, None
+            if reply:
+                refusal = sock, reply
+            moving_on(tried, "failed")
+            if tried + 1 == index:
+                next_at = 0.0               # nothing to wait for
     log_q.put(("ERROR", f"No method gets through to {host}"))
-    if reply:
+    if refusal:
         # Whatever the site said, such as a TLS alert, is the client's to see.
+        sock, reply = refusal
         client.sendall(reply)
-        return remote, None
+        return sock, None
+    memory.failed(host)
     return None, None
 
 
@@ -379,22 +425,29 @@ def handle_connect(client, host, port, use_doh, frag, log_q, doh_url=None, fallb
         except OSError:
             return
 
+        records = Records()
+
+        def cut_off():
+            log_q.put(("WARNING", f"{host}: the connection stopped partway, "
+                                  f"after {records.received // 1024} KB"))
+
         if shape == AUTO and not plain:
             if memory is None:
                 from helloshard.learned import shared
                 memory = shared()
             opened = [remote]
 
-            def connect():
+            def connect(timeout):
                 sock = connect_remote(host, port, use_doh, log_q, doh_url=doh_url,
-                                      fallback=fallback)
+                                      fallback=fallback, timeout=timeout)
                 opened.append(sock)
                 return sock
 
             chosen = None
             try:
                 chosen, start = _automatic(client, remote, host, port, frag, log_q, early,
-                                           connect, track or (lambda sock: None), memory)
+                                           connect, track or (lambda sock: None), memory,
+                                           records)
             finally:
                 for sock in opened:
                     if sock is not chosen:
@@ -402,7 +455,7 @@ def handle_connect(client, host, port, use_doh, frag, log_q, doh_url=None, fallb
                         except OSError: pass
             remote = chosen
             if remote is not None:
-                relay(client, remote, start)
+                relay(client, remote, start, records=records, cut_off=cut_off)
             return
 
         def send_first():
@@ -418,7 +471,7 @@ def handle_connect(client, host, port, use_doh, frag, log_q, doh_url=None, fallb
             else:
                 remote.sendall(first)
 
-        relay(client, remote, send_first)
+        relay(client, remote, send_first, records=records, cut_off=cut_off)
     finally:
         if remote is not None:
             try: remote.close()

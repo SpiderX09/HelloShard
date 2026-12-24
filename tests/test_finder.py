@@ -332,7 +332,7 @@ def test_automatic_finds_and_remembers_the_way_past_a_record_filter(certificate,
 
 
 def test_automatic_gets_past_a_filter_that_stays_silent(certificate, tmp_path, monkeypatch):
-    monkeypatch.setattr(proxy, "REPLY_WAIT", 0.5)
+    monkeypatch.setattr(proxy, "REPLY_LIMIT", 2.0)
     memory = learned.Learned(tmp_path / "learned.json")
     log = queue.Queue()
     assert _through_proxy(certificate, _filter(_site(certificate), joins_records=False,
@@ -350,7 +350,7 @@ def test_automatic_leaves_an_open_site_alone(certificate, tmp_path):
 
 
 def test_automatic_says_so_when_nothing_gets_through(certificate, tmp_path, monkeypatch):
-    monkeypatch.setattr(proxy, "REPLY_WAIT", 0.5)
+    monkeypatch.setattr(proxy, "REPLY_LIMIT", 2.0)
     memory = learned.Learned(tmp_path / "learned.json")
     log = queue.Queue()
     assert not _through_proxy(certificate, _filter(_site(certificate), joins_records=True),
@@ -479,7 +479,8 @@ def test_timeout_reports_last_phase(certificate, handshake, expected):
             thread.join(4)
     assert not thread.is_alive()
     if handshake:
-        assert received[0].startswith(b"HEAD / HTTP/1.1\r\n")
+        assert received[0].startswith(b"GET / HTTP/1.1\r\n")
+        assert b"\r\nUser-Agent: " in received[0]
     assert row.problem == finder.TIMEOUT
     assert row.stage == ("http" if handshake else "tls")
     assert finder.verdict([row]) == (expected, None)

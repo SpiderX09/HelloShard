@@ -1,5 +1,6 @@
 """Problems found by the December 2026 audit, each reproduced first."""
 import base64
+import os
 import queue
 import shutil
 import socket
@@ -97,7 +98,11 @@ def test_no_packet_carries_the_whole_name_on_a_slow_link(method):
     if not all(map(shutil.which, ("unshare", "ip", "tc"))) or subprocess.run(
             ["unshare", "-Urn", "tc", "qdisc", "add", "dev", "lo", "root", "netem",
              "delay", "1ms"], capture_output=True).returncode:
-        pytest.skip("needs unprivileged network namespaces and netem")
+        problem = "needs unprivileged network namespaces and netem"
+        # CI has one job that provides them, where a skip would hide a gap.
+        if os.environ.get("HELLOSHARD_NEED_NETNS"):
+            pytest.fail(problem)
+        pytest.skip(problem)
     done = subprocess.run(
         ["unshare", "-Urn", "sh", "-c", "ip link set lo up && tc qdisc add dev lo root "
          'netem delay 20ms && exec "$0" "$@"', sys.executable, "-c", _ON_THE_WIRE, SRC,

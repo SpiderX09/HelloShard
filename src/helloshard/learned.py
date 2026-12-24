@@ -4,21 +4,33 @@ When a site's connection is reset or gets no answer, the proxy tries the next
 method on a fresh connection, and remembers the one that got through. Only
 sites that need something other than the first method are kept, in a file
 that never leaves this computer and is left out of bug reports.
+
+Filters differ between networks and change over time, so each entry belongs to
+the network it was learned on and is dropped after a month without use.
 """
 from __future__ import annotations
 
+import hashlib
+import hmac
 import json
 import os
+import secrets
 import tempfile
 import threading
+import time
 from collections import OrderedDict
 
+from helloshard import networks
 from helloshard.shaping import PIECES, RECORDS, RECORDS_PIECES, SPLIT_NAME, USES_PIECE_SIZE
 
 # What to try, lightest first, as Find What Works recommends.
 ORDER = (SPLIT_NAME, RECORDS, PIECES, RECORDS_PIECES)
 MAX_SITES = 1000
-_VERSION = 1
+KEEP_SECONDS = 30 * 86400    # an entry not used for this long is dropped
+_REFRESH_SECONDS = 86400     # write down that an entry is in use this often
+FAILURE_SECONDS = 60         # how long a site that nothing got through to is hurried
+_VERSION = 2
+_ANY = "any"                 # entries from before networks were told apart
 
 
 def _default_path():
@@ -27,30 +39,62 @@ def _default_path():
 
 
 class Learned:
-    def __init__(self, path):
+    def __init__(self, path, network=lambda: ""):
         self.path = path
+        self._network = network
+        self._salt = secrets.token_hex(16)
         self._lock = threading.Lock()
-        self._sites = OrderedDict()
+        self._sites = OrderedDict()     # (network, host): (method, size, last used)
+        self._failures = {}             # host: when nothing got through; never saved
         self._listeners = []
         self._load()
 
     def _load(self):
         try:
             stored = json.loads(self.path.read_text(encoding="utf-8"))
-            sites = stored["sites"] if stored.get("version") == _VERSION else {}
+            version, sites = stored.get("version"), stored["sites"]
+            if version == 1:
+                now = int(time.time())
+                rows = [[_ANY, host, *entry, now] for host, entry in sites.items()
+                        if isinstance(entry, list)]
+            elif version == _VERSION and isinstance(stored["salt"], str):
+                self._salt, rows = stored["salt"], list(sites)
+            else:
+                return
         except (OSError, ValueError, AttributeError, KeyError, TypeError):
             return
-        if not isinstance(sites, dict):
-            return
-        for host, entry in sites.items():
-            if (isinstance(host, str) and isinstance(entry, list) and len(entry) == 2
-                    and entry[0] in ORDER and isinstance(entry[1], int)
-                    and 0 <= entry[1] <= 512):
-                self._sites[host] = (entry[0], entry[1])
+        for row in rows:
+            if (isinstance(row, list) and len(row) == 5
+                    and isinstance(row[0], str) and isinstance(row[1], str)
+                    and row[2] in ORDER and all(type(n) is int for n in row[2:])
+                    and 0 <= row[3] <= 512):
+                self._sites[row[0], row[1]] = tuple(row[2:])
+        self._drop_old()
+
+    def _drop_old(self):
+        oldest = time.time() - KEEP_SECONDS
+        for key in [k for k, entry in self._sites.items() if entry[2] < oldest]:
+            del self._sites[key]
+
+    def _here(self):
+        """This network's name in the file. Hashed, so the file does not list
+        which networks this computer has been on."""
+        name = self._network()
+        if not name:
+            return ""
+        return hmac.new(self._salt.encode(), name.encode(), hashlib.sha256).hexdigest()[:16]
+
+    def _find(self, host):
+        """The key and entry that apply to `host` here. Called with the lock."""
+        for key in ((self._here(), host), (_ANY, host)):
+            entry = self._sites.get(key)
+            if entry is not None and entry[2] >= time.time() - KEEP_SECONDS:
+                return key, entry
+        return None, None
 
     def _save(self):
-        data = json.dumps({"version": _VERSION,
-                           "sites": {h: list(e) for h, e in self._sites.items()}},
+        data = json.dumps({"version": _VERSION, "salt": self._salt,
+                           "sites": [[*key, *entry] for key, entry in self._sites.items()]},
                           indent=1)
         temp = None
         try:
@@ -69,11 +113,12 @@ class Learned:
 
     def __len__(self):
         with self._lock:
-            return len(self._sites)
+            return len({host for _network, host in self._sites})
 
     def get(self, host):
         with self._lock:
-            return self._sites.get(host.lower())
+            _key, entry = self._find(host.lower())
+        return entry[:2] if entry else None
 
     def order(self, host, frag):
         """(method, piece size) pairs to try for `host`, best guess first."""
@@ -90,27 +135,51 @@ class Learned:
     def worked(self, host, method, frag):
         """Record what got through. True when that changed what is kept."""
         host = host.lower()
+        now = int(time.time())
         entry = (method, frag if method in USES_PIECE_SIZE else 0)
         with self._lock:
-            if entry[0] == ORDER[0]:
-                # The first method needs no record.
-                if self._sites.pop(host, None) is None:
-                    return False
-            elif self._sites.get(host) == entry:
-                self._sites.move_to_end(host)
+            self._failures.pop(host, None)
+            key, known = self._find(host)
+            if known is None and method == ORDER[0]:
+                return False            # the first method needs no record
+            changed = known is None or known[:2] != entry
+            here = (self._here(), host)
+            if not changed and key == here and now - known[2] < _REFRESH_SECONDS:
+                self._sites.move_to_end(key)
                 return False
-            else:
-                self._sites[host] = entry
-                self._sites.move_to_end(host)
+            self._sites.pop((_ANY, host), None)
+            self._sites.pop(here, None)
+            if method != ORDER[0]:
+                self._sites[here] = (*entry, now)
+                self._drop_old()
                 while len(self._sites) > MAX_SITES:
                     self._sites.popitem(last=False)
             self._save()
         self._changed()
-        return True
+        return changed
+
+    def failed(self, host):
+        """Nothing got through to `host` just now."""
+        now = time.monotonic()
+        with self._lock:
+            self._failures = {h: at for h, at in self._failures.items()
+                              if now - at < FAILURE_SECONDS}
+            self._failures[host.lower()] = now
+
+    def failed_lately(self, host):
+        with self._lock:
+            at = self._failures.get(host.lower())
+        return at is not None and time.monotonic() - at < FAILURE_SECONDS
+
+    def forget_failures(self):
+        """The network changed, so earlier failures say nothing."""
+        with self._lock:
+            self._failures.clear()
 
     def forget_all(self):
         with self._lock:
             self._sites.clear()
+            self._failures.clear()
             try:
                 self.path.unlink()
             except FileNotFoundError:
@@ -136,5 +205,5 @@ def shared():
     global _shared
     with _shared_lock:
         if _shared is None:
-            _shared = Learned(_default_path())
+            _shared = Learned(_default_path(), networks.current)
         return _shared

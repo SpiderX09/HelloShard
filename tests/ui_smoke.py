@@ -40,7 +40,7 @@ import helloshard.ui as ui  # noqa: E402
 from helloshard.i18n import _  # noqa: E402
 from gi.repository import GLib  # noqa: E402
 
-ui.updates.newer_version = lambda: "9.9.9"
+ui.updates.newer_version = lambda proxy=None: "9.9.9"
 app = ui.HelloShardApp()
 failed = True
 
@@ -224,7 +224,7 @@ def steps():
     assert w.set_method.get_subtitle() == _("Record split")
     assert w.method_note.get_label() == ui.shaping.explanation(ui.shaping.RECORDS)
 
-    # Exercise the real verdict and dialog with controlled HEAD replies.
+    # Exercise the real verdict and dialog with controlled replies.
     tested_dns = []
 
     def replies(*working):
@@ -359,6 +359,15 @@ def steps():
     def unavailable(*args, **kwargs):
         raise OSError("custom DoH endpoint failed; no other DNS resolver was used")
 
+    # A page that stops arriving is not a success, even though the site replied.
+    ui.finder.find = lambda name, *a, report=None, **k: [
+        (report(r), r)[1] for r in (
+            ui.finder.Attempt(m, f, False, 5, ui.finder.CUT_OFF, 200, "page", 16384)
+            for m, f in ui.finder.candidates(True))]
+    entry.emit("entry-activated")
+    yield from until(lambda: entry.get_sensitive())
+    assert find_widget(dialog, ui.Gtk.Label, _("The connection was cut off partway"))
+    assert find_widget(dialog, ui.Gtk.Label, _("Cut off after {size} KB").format(size=16))
     ui.finder.find = unavailable
     entry.set_text("dns.test")
     entry.emit("entry-activated")
@@ -393,8 +402,22 @@ def steps():
     assert _("Secure DNS cannot be reached, so sites may not load") == banner(w)
     w._dns_blocked = False
 
+    # A failed check says so, and turning the proxy on tries again through it.
+    asked = []
+
+    def blocked(proxy=None):
+        asked.append(proxy)
+        raise ui.updates.CheckFailed("URLError")
+
+    working, ui.updates.newer_version = ui.updates.newer_version, blocked
+    w._check_updates()
+    failed = _("Could not check. HelloShard tries again when you turn the proxy on")
+    yield from until(lambda: w.set_updates.get_subtitle() == failed)
+    assert asked[-1] == (w.proxy.addr if w.state == ui.ON else None)
+    ui.updates.newer_version = working
     w._check_updates()
     yield from until(lambda: "9.9.9" in banner(w))
+    assert w.set_updates.get_subtitle() != failed
     assert banner(w) == (_("HelloShard {version} arrives with your next software updates")
                          if ui.updates.comes_with_system_updates()
                          else _("HelloShard {version} is available")).format(version="9.9.9")

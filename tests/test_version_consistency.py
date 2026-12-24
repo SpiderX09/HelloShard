@@ -45,7 +45,7 @@ def test_app_icon_is_bundled_as_a_transparent_256px_png():
 
 
 def test_doh_requests_identify_the_app_version(monkeypatch):
-    assert dns._DOH_USER_AGENT == "Mozilla/5.0 HelloShard/" + helloshard.__version__
+    assert dns.USER_AGENT == "Mozilla/5.0 HelloShard/" + helloshard.__version__
     sent = []
 
     def fake_get(server_ip, path_with_query, headers, timeout, **kwargs):
@@ -64,7 +64,7 @@ def test_no_version_number_is_hardcoded_in_dns():
 
 
 def test_dns_imports_first_without_a_circular_import():
-    code = "import helloshard.dns as d, helloshard; assert d._DOH_USER_AGENT.endswith(helloshard.__version__)"
+    code = "import helloshard.dns as d, helloshard; assert d.USER_AGENT.endswith(helloshard.__version__)"
     proc = subprocess.run([sys.executable, "-c", code], env=dict(os.environ, PYTHONPATH=_SRC),
                           stdout=subprocess.PIPE, stderr=subprocess.PIPE, timeout=60)
     assert proc.returncode == 0, proc.stderr
