@@ -954,109 +954,109 @@ msgstr "Доступна версия HelloShard {version}"
 msgid "Download"
 msgstr "Скачать"
 
-#: src/helloshard/ui.py:1431
+#: src/helloshard/ui.py:1434
 msgid "Could not check. HelloShard tries again when you turn the proxy on"
 msgstr "Не удалось проверить. HelloShard повторит попытку, когда вы включите прокси"
 
-#: src/helloshard/ui.py:1483
+#: src/helloshard/ui.py:1486
 msgid "HelloShard stopped unexpectedly"
 msgstr "HelloShard неожиданно остановился"
 
-#: src/helloshard/ui.py:1484
+#: src/helloshard/ui.py:1487
 msgid "Your previous proxy settings were restored."
 msgstr "Прежние настройки прокси восстановлены."
 
-#: src/helloshard/ui.py:1565
+#: src/helloshard/ui.py:1568
 msgid "No Matches"
 msgstr "Ничего не найдено"
 
-#: src/helloshard/ui.py:1565
+#: src/helloshard/ui.py:1568
 msgid "No Activity Yet"
 msgstr "Записей пока нет"
 
-#: src/helloshard/ui.py:1567
+#: src/helloshard/ui.py:1570
 msgid "Try a different search or filter"
 msgstr "Попробуйте другой запрос или фильтр"
 
-#: src/helloshard/ui.py:1568
+#: src/helloshard/ui.py:1571
 msgid "Connections appear here while the proxy is on"
 msgstr "Соединения появляются здесь, пока прокси включён"
 
-#: src/helloshard/ui.py:1583
+#: src/helloshard/ui.py:1586
 msgid "More Options"
 msgstr "Другие действия"
 
-#: src/helloshard/ui.py:1594
+#: src/helloshard/ui.py:1597
 msgid "Warning"
 msgstr "Предупреждение"
 
-#: src/helloshard/ui.py:1594
+#: src/helloshard/ui.py:1597
 msgid "Error"
 msgstr "Ошибка"
 
 #. Keep each {placeholder} exactly as it is.
-#: src/helloshard/ui.py:1605
+#: src/helloshard/ui.py:1608
 msgid "More options for {site}"
 msgstr "Другие действия для {site}"
 
 #. Keep each {placeholder} exactly as it is.
-#: src/helloshard/ui.py:1607
+#: src/helloshard/ui.py:1610
 msgid "Skip HelloShard for {site}"
 msgstr "Открывать {site} в обход HelloShard"
 
-#: src/helloshard/ui.py:1619
+#: src/helloshard/ui.py:1622
 msgid "Address copied"
 msgstr "Адрес скопирован"
 
-#: src/helloshard/ui.py:1627
+#: src/helloshard/ui.py:1630
 msgid "Log copied"
 msgstr "Журнал скопирован"
 
-#: src/helloshard/ui.py:1649
+#: src/helloshard/ui.py:1652
 msgid "Diagnostics copied"
 msgstr "Диагностика скопирована"
 
-#: src/helloshard/ui.py:1661
+#: src/helloshard/ui.py:1664
 msgid "Stop the proxy and quit?"
 msgstr "Остановить прокси и выйти?"
 
-#: src/helloshard/ui.py:1662
+#: src/helloshard/ui.py:1665
 msgid "HelloShard can also keep running without a window. Open it again to get back here."
 msgstr "HelloShard может работать и без окна. Откройте его снова, чтобы вернуться сюда."
 
-#: src/helloshard/ui.py:1664
+#: src/helloshard/ui.py:1667
 msgid "_Cancel"
 msgstr "_Отмена"
 
-#: src/helloshard/ui.py:1665
+#: src/helloshard/ui.py:1668
 msgid "_Keep Running"
 msgstr "_Оставить работать"
 
-#: src/helloshard/ui.py:1666
+#: src/helloshard/ui.py:1669
 msgid "_Stop and Quit"
 msgstr "_Остановить и выйти"
 
-#: src/helloshard/ui.py:1744
+#: src/helloshard/ui.py:1747
 msgid "An older HelloShard is still running. Close it, then open this one again."
 msgstr "Всё ещё работает старая версия HelloShard. Закройте её и откройте эту снова."
 
 #. Keep each {placeholder} exactly as it is.
-#: src/helloshard/ui.py:1747
+#: src/helloshard/ui.py:1750
 msgid "HelloShard cannot use its data folder: {error}"
 msgstr "HelloShard не может использовать папку с данными: {error}"
 
-#: src/helloshard/ui.py:1822
+#: src/helloshard/ui.py:1825
 msgid "Close"
 msgstr "Закрыть"
 
-#: src/helloshard/ui.py:1826
+#: src/helloshard/ui.py:1829
 msgid "HelloShard Can’t Open"
 msgstr "Не удаётся открыть HelloShard"
 
-#: src/helloshard/ui.py:1865
+#: src/helloshard/ui.py:1868
 msgid "Splits the start of each secure connection so it gets past filters that read website names. Not a VPN: it does not hide your IP address.\n\nBuilt on Reuzola’s SNIper."
 msgstr "Разделяет начало каждого защищённого соединения, чтобы оно проходило мимо фильтров, читающих имена сайтов. Это не VPN: он не скрывает ваш IP-адрес.\n\nОснован на SNIper от Reuzola."
 
-#: src/helloshard/ui.py:1870
+#: src/helloshard/ui.py:1873
 msgid "translator-credits"
 msgstr ""

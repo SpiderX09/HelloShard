@@ -430,11 +430,32 @@ def steps():
     assert asked[-1] == (w.proxy.addr if w.state == ui.ON else None)
     ui.updates.newer_version = working
     w._check_updates()
-    yield from until(lambda: "9.9.9" in banner(w))
-    assert w.set_updates.get_subtitle() != failed
+    # The banner may already show 9.9.9 from the check at start.
+    yield from until(lambda: w.set_updates.get_subtitle() != failed and "9.9.9" in banner(w))
     assert banner(w) == (_("HelloShard {version} arrives with your next software updates")
                          if ui.updates.comes_with_system_updates()
                          else _("HelloShard {version} is available")).format(version="9.9.9")
+
+    # A direct check that fails after the proxy came on is repeated through it.
+    state, asked, turned_on = w.state, [], threading.Event()
+
+    def blocked_directly(proxy=None):
+        asked.append(proxy)
+        if proxy is None:
+            turned_on.wait(10)
+            raise ui.updates.CheckFailed("URLError")
+        return "9.9.9"
+
+    ui.updates.newer_version = blocked_directly
+    w.state = ui.OFF
+    w._check_updates()
+    w.state = ui.ON
+    turned_on.set()
+    yield from until(lambda: len(asked) >= 2)
+    yield 200
+    assert asked[0] is None and asked[1] == w.proxy.addr
+    assert w.set_updates.get_subtitle() != failed
+    w.state, ui.updates.newer_version = state, working
 
     w.set_login.set_active(True)
     assert ui.autostart.is_enabled()

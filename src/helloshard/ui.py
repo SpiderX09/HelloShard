@@ -1427,6 +1427,9 @@ class Window(Adw.ApplicationWindow):
 
         def found(result):
             version, self._update_check_failed = result
+            if self._update_check_failed and proxy is None and self.state == ON:
+                self._check_updates()       # the proxy was turned on meanwhile
+                return
             self.set_updates.set_subtitle(
                 _("Could not check. HelloShard tries again when you turn the proxy on")
                 if self._update_check_failed else self._updates_text())

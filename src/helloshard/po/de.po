@@ -952,109 +952,109 @@ msgstr "HelloShard {version} ist verfügbar"
 msgid "Download"
 msgstr "Herunterladen"
 
-#: src/helloshard/ui.py:1431
+#: src/helloshard/ui.py:1434
 msgid "Could not check. HelloShard tries again when you turn the proxy on"
 msgstr "Prüfung nicht möglich. HelloShard versucht es erneut, wenn Sie den Proxy einschalten"
 
-#: src/helloshard/ui.py:1483
+#: src/helloshard/ui.py:1486
 msgid "HelloShard stopped unexpectedly"
 msgstr "HelloShard wurde unerwartet beendet"
 
-#: src/helloshard/ui.py:1484
+#: src/helloshard/ui.py:1487
 msgid "Your previous proxy settings were restored."
 msgstr "Ihre vorherigen Proxy-Einstellungen wurden wiederhergestellt."
 
-#: src/helloshard/ui.py:1565
+#: src/helloshard/ui.py:1568
 msgid "No Matches"
 msgstr "Keine Treffer"
 
-#: src/helloshard/ui.py:1565
+#: src/helloshard/ui.py:1568
 msgid "No Activity Yet"
 msgstr "Noch keine Aktivität"
 
-#: src/helloshard/ui.py:1567
+#: src/helloshard/ui.py:1570
 msgid "Try a different search or filter"
 msgstr "Versuchen Sie eine andere Suche oder einen anderen Filter"
 
-#: src/helloshard/ui.py:1568
+#: src/helloshard/ui.py:1571
 msgid "Connections appear here while the proxy is on"
 msgstr "Verbindungen erscheinen hier, während der Proxy an ist"
 
-#: src/helloshard/ui.py:1583
+#: src/helloshard/ui.py:1586
 msgid "More Options"
 msgstr "Weitere Optionen"
 
-#: src/helloshard/ui.py:1594
+#: src/helloshard/ui.py:1597
 msgid "Warning"
 msgstr "Warnung"
 
-#: src/helloshard/ui.py:1594
+#: src/helloshard/ui.py:1597
 msgid "Error"
 msgstr "Fehler"
 
 #. Keep each {placeholder} exactly as it is.
-#: src/helloshard/ui.py:1605
+#: src/helloshard/ui.py:1608
 msgid "More options for {site}"
 msgstr "Weitere Optionen für {site}"
 
 #. Keep each {placeholder} exactly as it is.
-#: src/helloshard/ui.py:1607
+#: src/helloshard/ui.py:1610
 msgid "Skip HelloShard for {site}"
 msgstr "{site} ohne HelloShard öffnen"
 
-#: src/helloshard/ui.py:1619
+#: src/helloshard/ui.py:1622
 msgid "Address copied"
 msgstr "Adresse kopiert"
 
-#: src/helloshard/ui.py:1627
+#: src/helloshard/ui.py:1630
 msgid "Log copied"
 msgstr "Protokoll kopiert"
 
-#: src/helloshard/ui.py:1649
+#: src/helloshard/ui.py:1652
 msgid "Diagnostics copied"
 msgstr "Diagnosedaten kopiert"
 
-#: src/helloshard/ui.py:1661
+#: src/helloshard/ui.py:1664
 msgid "Stop the proxy and quit?"
 msgstr "Proxy stoppen und beenden?"
 
-#: src/helloshard/ui.py:1662
+#: src/helloshard/ui.py:1665
 msgid "HelloShard can also keep running without a window. Open it again to get back here."
 msgstr "HelloShard kann auch ohne Fenster weiterlaufen. Öffnen Sie es erneut, um hierher zurückzukehren."
 
-#: src/helloshard/ui.py:1664
+#: src/helloshard/ui.py:1667
 msgid "_Cancel"
 msgstr "_Abbrechen"
 
-#: src/helloshard/ui.py:1665
+#: src/helloshard/ui.py:1668
 msgid "_Keep Running"
 msgstr "_Weiterlaufen lassen"
 
-#: src/helloshard/ui.py:1666
+#: src/helloshard/ui.py:1669
 msgid "_Stop and Quit"
 msgstr "_Stoppen und beenden"
 
-#: src/helloshard/ui.py:1744
+#: src/helloshard/ui.py:1747
 msgid "An older HelloShard is still running. Close it, then open this one again."
 msgstr "Ein älteres HelloShard läuft noch. Schließen Sie es und öffnen Sie dieses dann erneut."
 
 #. Keep each {placeholder} exactly as it is.
-#: src/helloshard/ui.py:1747
+#: src/helloshard/ui.py:1750
 msgid "HelloShard cannot use its data folder: {error}"
 msgstr "HelloShard kann seinen Datenordner nicht verwenden: {error}"
 
-#: src/helloshard/ui.py:1822
+#: src/helloshard/ui.py:1825
 msgid "Close"
 msgstr "Schließen"
 
-#: src/helloshard/ui.py:1826
+#: src/helloshard/ui.py:1829
 msgid "HelloShard Can’t Open"
 msgstr "HelloShard kann nicht geöffnet werden"
 
-#: src/helloshard/ui.py:1865
+#: src/helloshard/ui.py:1868
 msgid "Splits the start of each secure connection so it gets past filters that read website names. Not a VPN: it does not hide your IP address.\n\nBuilt on Reuzola’s SNIper."
 msgstr "Teilt den Anfang jeder sicheren Verbindung auf, damit sie an Filtern vorbeikommt, die Namen von Websites lesen. Kein VPN: Ihre IP-Adresse wird nicht verborgen.\n\nBasiert auf SNIper von Reuzola."
 
-#: src/helloshard/ui.py:1870
+#: src/helloshard/ui.py:1873
 msgid "translator-credits"
 msgstr ""
