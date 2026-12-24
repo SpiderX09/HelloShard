@@ -106,6 +106,39 @@ def test_sites_learned_before_networks_were_told_apart_still_count(tmp_path):
     assert memory.get("b.org") is None
 
 
+def test_a_new_address_starts_with_what_works_for_its_siblings(tmp_path):
+    memory = learned.Learned(tmp_path / "m.json", lambda: "router")
+    memory.worked("www.example.org", shaping.PIECES, 1)
+    memory.worked("www.shop.co.uk", shaping.RECORDS, 2)
+    assert memory.order("img.Example.org", 2)[0] == (shaping.PIECES, 1)
+    assert memory.order("cdn.shop.co.uk", 2)[0] == (shaping.RECORDS, 2)
+    # Nothing in common with them, and one odd site says nothing of a network.
+    for other in ("example.net", "bank.co.uk", "10.0.0.1", "::1", "nas"):
+        order = memory.order(other, 2)
+        assert order == [(m, 2) for m in learned.ORDER]
+    # Right guesses are not written down, so the file does not grow.
+    assert memory.worked("img.example.org", shaping.PIECES, 1) is False and len(memory) == 2
+
+
+def test_a_new_site_starts_with_what_works_on_this_network(tmp_path):
+    here = ["home"]
+    memory = learned.Learned(tmp_path / "m.json", lambda: here[0])
+    memory.worked("a.org", shaping.RECORDS, 2)
+    memory.worked("img.a.org", shaping.PIECES, 2)
+    memory.worked("cdn.a.org", shaping.RECORDS, 2)
+    assert memory.order("new.net", 2)[0][0] == shaping.SPLIT_NAME   # all one site
+    memory.worked("b.org", shaping.RECORDS, 2)
+    assert memory.order("new.net", 2)[0][0] == shaping.RECORDS
+    here[0] = "cafe"
+    assert memory.order("new.net", 2)[0][0] == shaping.SPLIT_NAME
+    here[0] = "home"
+    # Where the guess is wrong, that is remembered, and too many end it.
+    assert memory.worked("c.net", shaping.SPLIT_NAME, 2) is True
+    assert memory.order("c.net", 2)[0][0] == shaping.SPLIT_NAME
+    memory.worked("d.net", shaping.SPLIT_NAME, 2)
+    assert memory.order("new.net", 2)[0][0] == shaping.SPLIT_NAME
+
+
 ROUTES = """Iface Destination Gateway Flags RefCnt Use Metric Mask MTU Window IRTT
 wlan0 00000000 0101A8C0 0003 0 0 600 00000000 0 0 0
 wlan0 0001A8C0 00000000 0001 0 0 600 00FFFFFF 0 0 0

@@ -8,6 +8,7 @@ import struct
 import subprocess
 import queue
 import threading
+import time
 
 import pytest
 
@@ -199,6 +200,25 @@ def test_a_filter_that_joins_records_is_reported_honestly(certificate):
     assert finder.verdict(results) == ("no-luck", None)
 
 
+def test_connections_to_one_site_are_spaced_out(certificate, monkeypatch):
+    """Some filters freeze a site that is opened many times at once. Redirects
+    are followed on connections of their own, which count too."""
+    monkeypatch.setattr(finder, "SPACING", 0.2)
+    starts = []
+    real = finder.attempt
+
+    def attempt(*args, **kwargs):
+        starts.append(time.monotonic())
+        result = real(*args, **kwargs)
+        return finder.replace(result, location="" if kwargs.get("path") else "/en/")
+
+    monkeypatch.setattr(finder, "attempt", attempt)
+    results = _search(certificate, _site(certificate))
+    assert all(a.ok for a in results) and len(starts) == 2 * len(results)
+    starts.sort()
+    assert min(b - a for a, b in zip(starts, starts[1:])) > 0.19
+
+
 def test_an_open_site_needs_no_help(certificate):
     assert finder.verdict(_search(certificate, _site(certificate)))[0] == "direct"
 
@@ -329,6 +349,17 @@ def test_automatic_finds_and_remembers_the_way_past_a_record_filter(certificate,
     assert not [m for m in _messages(log) if m[0] == "WARNING"]
     # Kept across restarts.
     assert learned.Learned(tmp_path / "learned.json").get("127.0.0.1") == (shaping.RECORDS, 0)
+
+
+def test_automatic_does_not_trust_a_reply_the_browser_rejects(certificate, tmp_path):
+    """A block page can answer the handshake too, but not with the site's
+    certificate."""
+    memory = learned.Learned(tmp_path / "learned.json")
+    gate = _filter(_site(certificate, "elsewhere.test"), joins_records=False)
+    log = queue.Queue()
+    assert not _through_proxy(certificate, gate, memory, log)
+    time.sleep(0.2)
+    assert len(memory) == 0 and not any("remembered" in m[1] for m in _messages(log))
 
 
 def test_automatic_gets_past_a_filter_that_stays_silent(certificate, tmp_path, monkeypatch):

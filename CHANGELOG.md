@@ -6,6 +6,31 @@ for its history. The Linux application has been rebranded from SNIper to
 HelloShard; saved preferences and proxy recovery files retain their old paths
 to keep existing installations working.
 
+## Unreleased
+
+### Fixed
+
+- **Find What Works** opened up to seven connections to a site at once. Some
+  filters are reported to freeze a site for two minutes after that, so the
+  test could cause the failure it reported. Connections now start half a
+  second apart.
+- Activity also says when a connection stopped partway if it was closed rather
+  than reset, or was reset while the browser was sending. It stays quiet when
+  the browser itself left.
+- **Automatic** remembered any reply that looked like the start of a secure
+  connection, also from a block page. It now waits until the browser has
+  accepted the site's certificate and the site has replied again.
+
+### Performance
+
+- **Automatic** starts new addresses of a site with the method that works for
+  its other addresses, and new sites with the one that works for several others
+  on the same network. Before, each could wait 2.5 seconds for Name split.
+
+### Project
+
+- Fixed a test that failed at random on slow computers.
+
 ## 2.22.0 — 2026-12-24
 
 ### Fixed

@@ -198,7 +198,8 @@ def _shutdown(sock, how=socket.SHUT_RDWR):
     except OSError: pass
 
 
-def relay(client, remote, first=None, limit=None, records=None, cut_off=None):
+def relay(client, remote, first=None, limit=None, records=None, cut_off=None,
+          answered=None):
     """Copy bytes both ways until both sides finish, or either side breaks.
 
     The remote is read from the start, because some protocols (SSH, SMTP)
@@ -206,8 +207,13 @@ def relay(client, remote, first=None, limit=None, records=None, cut_off=None):
     `limit`, if given, is how many more client bytes belong to this request;
     anything past it ends the connection rather than reach the wrong server.
     `cut_off()` is called once if the remote, followed by `records`, falls
-    silent or breaks off in the middle of a TLS record.
+    silent or breaks off in the middle of a TLS record. A connection the
+    client has already left says nothing about the site.
+    `answered()` is called once when the remote replies to something the
+    client sent here, after the opening bytes.
     """
+    client_left = threading.Event()
+    client_spoke = threading.Event()
     upload_done = threading.Event()
     download_done = threading.Event()
     last_progress = 0.0
@@ -218,7 +224,14 @@ def relay(client, remote, first=None, limit=None, records=None, cut_off=None):
 
     def pump(src, dst, done, peer_done, start=None, limit=None, records=None):
         nonlocal last_progress
+        upload = src is client
         told = records is None
+        heard = upload or answered is None
+
+        def broken_off():
+            if not told and records.partial and not client_left.is_set():
+                cut_off()
+
         try:
             if start is not None:
                 start()
@@ -229,15 +242,28 @@ def relay(client, remote, first=None, limit=None, records=None, cut_off=None):
                     cut_off()
                 try:
                     chunk = src.recv(BUFFER)
-                except ConnectionResetError:
-                    if not told and records.partial:
-                        cut_off()
+                except OSError as exc:
+                    if upload:
+                        client_left.set()
+                    elif isinstance(exc, ConnectionResetError):
+                        broken_off()
                     raise
                 if not chunk:
+                    # Also reached when the other thread met the reset first
+                    # and shut both sides down.
+                    if upload:
+                        client_left.set()
+                    else:
+                        broken_off()
                     _shutdown(dst, socket.SHUT_WR)
                     break
                 if records is not None:
                     records.feed(chunk)
+                if upload:
+                    client_spoke.set()
+                elif not heard and client_spoke.is_set():
+                    heard = True
+                    answered()
                 if limit is not None:
                     if len(chunk) > limit:
                         if limit:
@@ -316,19 +342,22 @@ def _automatic(client, remote, host, port, frag, log_q, early, connect, track, m
                records):
     """Send the ClientHello each way in turn until the site answers.
 
-    Returns (remote, start) to relay, or (None, None) when nothing got through.
+    Returns (remote, start, answered) to relay, or Nones when nothing got
+    through. A reply alone does not show that the site sent it: a filter can
+    answer in its place. So the method is remembered only by `answered`, once
+    the client has accepted the site's certificate and the site replied again.
     A connection that is reset, or answered with anything but a TLS handshake,
     has failed, and the next method starts at once on a fresh one. One that
     stays silent may only be slow: the next method starts beside it, and the
     first to be answered wins. All of them share one time limit.
     """
     if _first_to_speak(client, remote, early) == "remote":
-        return remote, None
+        return remote, None, None
     first = _read_client_hello(client, early)
     if not first:
-        return remote, lambda: _shutdown(remote, socket.SHUT_WR)
+        return remote, lambda: _shutdown(remote, socket.SHUT_WR), None
     if not is_client_hello(first):
-        return remote, lambda: remote.sendall(first)
+        return remote, lambda: remote.sendall(first), None
     size = _first_record_size(first)
     hello, rest = first[:size], first[size:]
     known = memory.get(host) is not None
@@ -378,15 +407,19 @@ def _automatic(client, remote, host, port, frag, log_q, early, connect, track, m
             except OSError:
                 reply = b""
             if reply[:1] == b"\x16":
-                name = _method_name(*tries[tried])
-                if memory.worked(host, *tries[tried]):
-                    log_q.put(("INFO", f"{host}: {name} gets through, "
-                                       "remembered for this site"))
-                elif known:
+                method = tries[tried]
+                name = _method_name(*method)
+                if known and not tried:
                     log_q.put(("DEBUG", f"{host}: using {name} (learned)"))
+
+                def answered():
+                    if memory.worked(host, *method):
+                        log_q.put(("INFO", f"{host}: {name} gets through, "
+                                           "remembered for this site"))
+
                 records.feed(reply)
                 client.sendall(reply)
-                return sock, None
+                return sock, None, answered
             if reply:
                 refusal = sock, reply
             moving_on(tried, "failed")
@@ -397,9 +430,9 @@ def _automatic(client, remote, host, port, frag, log_q, early, connect, track, m
         # Whatever the site said, such as a TLS alert, is the client's to see.
         sock, reply = refusal
         client.sendall(reply)
-        return sock, None
+        return sock, None, None
     memory.failed(host)
-    return None, None
+    return None, None, None
 
 
 def handle_connect(client, host, port, use_doh, frag, log_q, doh_url=None, fallback=False,
@@ -445,9 +478,9 @@ def handle_connect(client, host, port, use_doh, frag, log_q, doh_url=None, fallb
 
             chosen = None
             try:
-                chosen, start = _automatic(client, remote, host, port, frag, log_q, early,
-                                           connect, track or (lambda sock: None), memory,
-                                           records)
+                chosen, start, answered = _automatic(
+                    client, remote, host, port, frag, log_q, early, connect,
+                    track or (lambda sock: None), memory, records)
             finally:
                 for sock in opened:
                     if sock is not chosen:
@@ -455,7 +488,8 @@ def handle_connect(client, host, port, use_doh, frag, log_q, doh_url=None, fallb
                         except OSError: pass
             remote = chosen
             if remote is not None:
-                relay(client, remote, start, records=records, cut_off=cut_off)
+                relay(client, remote, start, records=records, cut_off=cut_off,
+                      answered=answered)
             return
 
         def send_first():

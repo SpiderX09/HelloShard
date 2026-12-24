@@ -1,10 +1,12 @@
 """Networks that let a site answer, then cut the connection off."""
 from __future__ import annotations
 
+import fcntl
 import queue
 import socket
 import ssl
 import struct
+import termios
 import threading
 import time
 
@@ -75,6 +77,9 @@ def _capped(upstream, cap=16_384, reset=False):
             client.sendall(data)
             left -= len(data)
         if reset:
+            # A reset throws away what is still on its way, so let it arrive.
+            while struct.unpack("i", fcntl.ioctl(client, termios.TIOCOUTQ, b"\0" * 4))[0]:
+                time.sleep(0.01)
             client.setsockopt(socket.SOL_SOCKET, socket.SO_LINGER, struct.pack("ii", 1, 0))
             client.close()
 
@@ -157,8 +162,9 @@ def test_only_redirects_within_the_site_are_followed(location, target):
 
 
 # ── The proxy ────────────────────────────────────────────────────────────────
-def _download(certificate, port, tmp_path, shape=shaping.AUTO):
-    """Load a page through HelloShard. Returns (bytes received, log lines)."""
+def _download(certificate, port, tmp_path, shape=shaping.AUTO, patience=1.5, until=None):
+    """Load a page through HelloShard. Returns (bytes received, log lines).
+    Waits up to ten seconds for a line with `until`, if given."""
     log = queue.Queue()
     memory = learned.Learned(tmp_path / "learned.json")
     listener = socket.create_server(("127.0.0.1", 0))
@@ -172,7 +178,7 @@ def _download(certificate, port, tmp_path, shape=shaping.AUTO):
     raw.sendall(b"CONNECT 127.0.0.1:%d HTTP/1.1\r\n\r\n" % port)
     while not raw.recv(1, socket.MSG_PEEK) or raw.recv(4096)[-4:] != b"\r\n\r\n":
         pass
-    raw.settimeout(1.5)
+    raw.settimeout(patience)
     got = 0
     context = ssl.create_default_context(cafile=str(certificate / f"{SITE}.pem"))
     try:
@@ -184,8 +190,11 @@ def _download(certificate, port, tmp_path, shape=shaping.AUTO):
         pass
     finally:
         listener.close()
-    time.sleep(0.1)
-    return got, _messages(log)
+    lines, deadline = [], time.monotonic() + (10 if until else 0.1)
+    while time.monotonic() < deadline and not any(until and until in m[1] for m in lines):
+        time.sleep(0.02)
+        lines += _messages(log)
+    return got, lines
 
 
 @pytest.mark.parametrize("shape", [shaping.AUTO, shaping.RECORDS])
@@ -194,7 +203,8 @@ def test_activity_says_when_a_connection_is_cut_off(certificate, tmp_path, monke
                                                     shape, reset):
     monkeypatch.setattr(proxy, "STALL_WAIT", 0.5)
     got, lines = _download(certificate, _capped(_page_site(certificate), reset=reset),
-                           tmp_path, shape)
+                           tmp_path, shape, patience=10 if reset else 1.5,
+                           until="stopped partway")
     assert got < PAGE
     cut = [text for level, text in lines if level == "WARNING" and "stopped partway" in text]
     assert cut == ["127.0.0.1: the connection stopped partway, after 16 KB"]
@@ -205,6 +215,55 @@ def test_activity_stays_quiet_about_whole_pages_and_idle_connections(certificate
     monkeypatch.setattr(proxy, "STALL_WAIT", 0.3)
     got, lines = _download(certificate, _page_site(certificate, linger=True), tmp_path)
     assert got > PAGE and not [line for line in lines if line[0] == "WARNING"]
+
+
+HALF_A_RECORD = b"\x17\x03\x03\x40\x00" + b"x" * 8000
+
+
+def _connected():
+    listener = socket.create_server(("127.0.0.1", 0))
+    ours = socket.create_connection(listener.getsockname())
+    theirs, _ = listener.accept()
+    listener.close()
+    return ours, theirs
+
+
+@pytest.mark.parametrize("ending, reported", [
+    ("close", 1), ("reset", 1), ("reset while uploading", 1), ("browser leaves", 0)])
+def test_every_way_to_break_off_a_record_is_reported(ending, reported):
+    for _again in range(10):
+        browser, client = _connected()
+        remote, site = _connected()
+        told = []
+        relay = threading.Thread(target=proxy.relay, args=(client, remote), daemon=True, kwargs={
+            "records": Records(), "cut_off": lambda told=told: told.append(1)})
+        relay.start()
+        site.sendall(HALF_A_RECORD)
+        browser.settimeout(5)
+        got = 0
+        while got < len(HALF_A_RECORD):
+            got += len(browser.recv(65536))
+
+        def upload(browser=browser):
+            try:
+                while True:
+                    browser.sendall(bytes(1000))
+            except OSError:
+                pass
+
+        if ending == "reset while uploading":
+            threading.Thread(target=upload, daemon=True).start()
+        if ending == "browser leaves":
+            browser.close()
+            site.settimeout(5)
+            assert site.recv(100) == b""        # the site hears of it, then stops
+        if ending.startswith("reset"):
+            site.setsockopt(socket.SOL_SOCKET, socket.SO_LINGER, struct.pack("ii", 1, 0))
+        site.close()
+        relay.join(0.3 if ending == "close" else 5)     # a close leaves uploads open
+        for sock in (browser, client, remote):
+            sock.close()
+        assert len(told) == reported
 
 
 def test_records_are_followed_across_any_split():

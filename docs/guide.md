@@ -49,25 +49,25 @@ Each method changes only how the start of a connection is sent. The site receive
 | Name split | Cuts the message in two places through the site's name. | Fastest |
 | Record split | Divides the site's name between two TLS records. Gets past filters that join packets back together but read one record at a time. | Fast |
 | Record split + pieces | Both. | Slowest |
-| Automatic | Starts with Name split, and moves on to the next method on a site that blocks it. | Fast |
+| Automatic | Starts with Name split, or with what already works on this network, and moves on to the next method on a site that blocks it. | Fast |
 
 #### Automatic
 
-With **Automatic**, HelloShard sends each new connection the way it last worked for that site, Name split if it knows of none. If the site resets the connection or answers with anything but the start of a secure connection, HelloShard opens a fresh one and tries Record split, then Small pieces, then Record split + pieces. If the site stays silent for a few seconds, the next method starts beside the first, and whichever is answered first is used. Your browser waits a little longer, and sees nothing else.
+With **Automatic**, HelloShard sends each new connection the way it last worked for that site. A site it does not know starts with what works for other addresses of the same site, such as `img.example.org` after `www.example.org`, or else for several other sites on the same network. Otherwise it starts with Name split. If the site resets the connection or answers with anything but the start of a secure connection, HelloShard opens a fresh one and tries the others in turn: Name split, Record split, Small pieces, Record split + pieces. If the site stays silent for a few seconds, the next method starts beside the first, and whichever is answered first is used. Your browser waits a little longer, and sees nothing else.
 
 All methods together get ten seconds. When none is answered in that time, HelloShard gives that site only three seconds for the next minute, or until the network changes, so a dead site does not hold up every page that refers to it.
 
-The method that gets through is remembered for that site, so its next connections go straight through. When nothing gets through, Activity says so; this alone does not identify the cause (see [Limits](#limits)).
+The method that gets through is remembered for that site once your browser has accepted the site's certificate and the site has replied again, so a block page that answers in its place is not. The next connections go straight through. When nothing gets through, Activity says so; this alone does not identify the cause (see [Limits](#limits)).
 
 Methods are remembered separately for each network, because filters differ: what works at home may not work on mobile data. HelloShard tells networks apart by the router's hardware address, of which it stores only a salted hash. A method not used for 30 days is dropped.
 
-Only sites that need something other than Name split are remembered, up to 1,000, in `~/.local/state/sniper/learned-methods.json`. The list never leaves your computer. **Copy diagnostics** includes how many sites it holds, never which ones. **Settings → Remembered sites → Forget** empties it.
+Only sites that need something other than what HelloShard would try first are remembered, up to 1,000, in `~/.local/state/sniper/learned-methods.json`. The list never leaves your computer. **Copy diagnostics** includes how many sites it holds, never which ones. **Settings → Remembered sites → Forget** empties it.
 
 A slow site can make Automatic move on when it did not need to. That costs a moment, and the method it then remembers still works.
 
 ### Find what works
 
-Press **Site Still Blocked?** on Home, or **Find what works** in Settings. Enter a site name. If you paste a URL, HelloShard uses only the name. For each method, the test opens the site's home page over HTTPS and downloads about the first 64 KB. It checks the certificate, sends no browser cookies, and names itself to the site as HelloShard. It follows up to three redirects, only within the same site, with or without `www.`. It cannot test a specific page, account, video or QR login.
+Press **Site Still Blocked?** on Home, or **Find what works** in Settings. Enter a site name. If you paste a URL, HelloShard uses only the name. For each method, the test opens the site's home page over HTTPS and downloads about the first 64 KB. It starts the connections half a second apart, because some filters are reported to freeze a site that is opened several times at once. It checks the certificate, sends no browser cookies, and names itself to the site as HelloShard. It follows up to three redirects, only within the same site, with or without `www.`. It cannot test a specific page, account, video or QR login.
 
 The download matters because some networks let every connection begin and then cut it off after a few packets. A site then seems to answer, but its pages never load. The test reports this as **The connection was cut off partway**. Most home pages are long enough to show it; when one is not, the result says so.
 
