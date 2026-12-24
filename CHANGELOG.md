@@ -16,8 +16,8 @@ to keep existing installations working.
   redirects within the site, and says when the connection was cut off. The
   methods here may not get past such a network, and the result says that too.
 - Activity says when a connection stops partway.
-- Find What Works no longer reports sites such as Wikipedia as denied. They
-  refuse requests that do not say which program sent them.
+- When a site denies the test, as Wikipedia does, Find What Works now says that
+  the site was reached and may only be refusing automated requests.
 - With **Automatic**, a site that never answers held each connection for 24
   seconds, every time. All methods now share ten seconds, and the site gets
   three for the next minute. A slow site can still answer an earlier method

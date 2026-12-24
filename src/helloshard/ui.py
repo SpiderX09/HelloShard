@@ -900,7 +900,8 @@ class Window(Adw.ApplicationWindow):
         if status == 429:
             return _("Too many requests. Wait before trying again.")
         if status in (401, 403):
-            return _("The server denied this request. Open the site in your browser to check its access requirements.")
+            return _("The connection reached the site, but it denied this request. "
+                     "Some sites refuse automated tests like this one. Try the page in your browser.")
         if status >= 500:
             return _("The server reported an error. Try again later.")
         return _("The server rejected this test request. A browser may get a different response.")

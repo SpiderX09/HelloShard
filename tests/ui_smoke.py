@@ -12,6 +12,7 @@ import socket
 import subprocess
 import sys
 import tempfile
+import threading
 import traceback
 
 _HOME = tempfile.mkdtemp(prefix="helloshard-smoke-")
@@ -376,15 +377,28 @@ def steps():
     assert not use.get_visible()
 
     # Never learn or suggest a method from a rate limit.
-    ui.finder.find = lambda name, *a, report=None, **k: [
-        (report(r), r)[1] for r in (ui.finder.Attempt(m, f, False, 0.1, "http", 429)
-                                    for m, f in ui.finder.candidates(True))]
+    # The answer waits until the user has pressed Tab on the drawn dialog.
+    tabbed = threading.Event()
+
+    def limited(name, *_args, report=None, **_kwargs):
+        tabbed.wait(10)
+        rows = [ui.finder.Attempt(m, f, False, 0.1, "http", 429)
+                for m, f in ui.finder.candidates(True)]
+        for row in rows:
+            report(row)
+        return rows
+
+    ui.finder.find = limited
     entry.set_text("limited.test")
     entry.emit("entry-activated")
     assert w.get_focus().has_css_class("test-progress")
+    yield from until(lambda: w.get_focus().get_mapped())
+    assert w.get_focus().has_css_class("test-progress")
     assert w.child_focus(ui.Gtk.DirectionType.TAB_FORWARD)
     moved_to = w.get_focus()
-    assert moved_to and not moved_to.has_css_class("test-progress")
+    assert moved_to and moved_to.get_mapped() and moved_to.is_ancestor(dialog)
+    assert not moved_to.has_css_class("test-progress")
+    tabbed.set()
     title = _("Server replied with HTTP {status}").format(status=429)
     yield from until(lambda: find_widget(dialog, ui.Gtk.Label, title) is not None)
     assert not find_widget(dialog, ui.Gtk.Button, _("Use This Method")).get_visible()

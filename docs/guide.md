@@ -83,7 +83,7 @@ If several splitting methods get a reply, the result highlights your current met
 | --- | --- |
 | TLS handshake timed out | The connection opened. Try another site to see whether secure connections fail elsewhere. |
 | No valid HTTP reply after TLS | The certificate passed verification. Check the page in your browser. |
-| HTTP 401 or 403 | The server denied this request. Check the site in a browser. |
+| HTTP 401 or 403 | The connection reached the site, but it denied this request. Some sites, such as Wikipedia, refuse automated tests like this one. Try the page in a browser. |
 | Cut off partway | The site answered, then nothing more arrived. Splitting changes only the start of a connection, so it may not get past a network that does this. Try another network, or a VPN. |
 | HTTP 405 | The server refused this kind of request. The page may open normally in a browser. |
 | HTTP 429 | Wait before testing again. Each test makes several requests, and downloads up to about half a megabyte. |

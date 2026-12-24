@@ -279,7 +279,8 @@ def attempt(site, method, frag, address, port=443, context=None,
             flush()
             stage = "http"
             call(lambda: tls.write(f"GET {path} HTTP/1.1\r\nHost: {site}\r\n"
-                                   # Some sites, such as Wikipedia, refuse without this.
+                                   # Say honestly which program is asking. Some sites,
+                                   # such as Wikipedia, still refuse automated requests.
                                    f"User-Agent: {USER_AGENT}\r\n"
                                    "Connection: close\r\n\r\n".encode()))
             flush()
