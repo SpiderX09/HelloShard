@@ -20,9 +20,11 @@ _RX_V6_UDP_OK   = re.compile(r"^Resolved (?P<host>\S+) via public UDP DNS \(IPv6
 _RX_V6_TCP_OK   = re.compile(r"^Resolved (?P<host>\S+) via public TCP DNS \(IPv6\) -> (?P<ip>\S+)$")
 _RX_UDP_FAIL    = re.compile(r"^Public DNS unavailable for (?P<host>\S+)\s+->\s+system DNS$")
 # Authoritative DNS negatives surface through the generic "Could not connect"
-# error, so these two must be tried BEFORE _RX_NOCON (they share its prefix).
+# error, so the specific ones must be tried BEFORE _RX_NOCON (they share its prefix).
 _RX_NOCON_NX     = re.compile(r"^Could not connect to (?P<host>\S+):(?P<port>\d+)\s+->\s+.*NXDOMAIN")
 _RX_NOCON_NOADDR = re.compile(r"^Could not connect to (?P<host>\S+):(?P<port>\d+)\s+->\s+.*no usable address")
+_RX_NOCON_BLOCKED = re.compile(r"^Could not connect to (?P<host>\S+):(?P<port>\d+)\s+->\s+.*is blocked by the DNS service$")
+_RX_NOCON_SERVFAIL = re.compile(r"^Could not connect to (?P<host>\S+):(?P<port>\d+)\s+->\s+.*SERVFAIL")
 _RX_NOCON_DNS = re.compile(r"^Could not connect to (?P<host>\S+):(?P<port>\d+)\s+->\s+.*(secure DNS unavailable|custom DoH endpoint failed)")
 _RX_NOCON   = re.compile(r"^Could not connect to (?P<host>\S+):(?P<port>\d+)\s+->")
 _RX_HTTPERR = re.compile(r"^HTTP relay error:")
@@ -100,6 +102,14 @@ def friendly_format(level, msg):
     m = _RX_NOCON_NOADDR.match(msg)
     if m:
         return ("WARNING", f"{m['host']} — no IPv4/IPv6 address")
+
+    m = _RX_NOCON_BLOCKED.match(msg)
+    if m:
+        return ("INFO", f"{m['host']} — blocked by your DNS service")
+
+    m = _RX_NOCON_SERVFAIL.match(msg)
+    if m:
+        return ("WARNING", f"{m['host']} — the site’s DNS records are broken")
 
     m = _RX_NOCON_DNS.match(msg)
     if m:

@@ -7,6 +7,9 @@ its own TCP write. The server always receives exactly the same handshake.
 """
 from __future__ import annotations
 
+import fcntl
+import struct
+import termios
 import time
 
 from helloshard.i18n import N_, _, ngettext
@@ -104,10 +107,16 @@ def plan(record, method, frag):
         # Callers try each real method themselves; on its own, the first.
         method = SPLIT_NAME
     sni = find_sni(record)
-    if method == PIECES or sni is None:
+    if sni is None:
         return _pieces(record, frag)
     start, end = sni
     middle = (start + end) // 2
+    if method == PIECES:
+        size = max(1, frag)
+        points = list(range(size, len(record), size))
+        if start // size == (end - 1) // size:
+            points.append(middle)       # a large piece would hold the whole name
+        return _cut(record, points)
     if method == SPLIT_NAME:
         return _cut(record, (start + 1, middle))
     split = _records(record, middle)
@@ -116,9 +125,48 @@ def plan(record, method, frag):
     return _pieces(b"".join(split), frag)
 
 
-def send_hello(sock, record, method, frag, pause=0.0):
+# A new connection may have only this many packets on their way at once (Linux's
+# initial window). The kernel joins whatever is written beyond them into full
+# packets, so pieces alone never reached a name that comes later on.
+_FIRST_FLIGHT = 10
+_NAME_PIECES = 8         # at most this many cuts through the name
+_ACK_WAIT = 1.0          # longest wait for the first flight to arrive
+
+
+def _wait_until_received(sock, limit):
+    """Wait until the other side has acknowledged everything sent."""
+    deadline = time.monotonic() + limit
+    try:
+        while struct.unpack("i", fcntl.ioctl(sock, termios.TIOCOUTQ, bytes(4)))[0]:
+            if time.monotonic() >= deadline:
+                return
+            time.sleep(0.001)
+    except (OSError, TypeError, ValueError):
+        return              # the send that follows reports a broken connection
+
+
+def _name_cuts(sni, frag):
+    """Offsets that cut a name into pieces, always after its first letter, so
+    no packet can hold all of it even if the kernel joins the later pieces."""
+    start, end = sni
+    step = max(1, frag, -(-(end - start) // _NAME_PIECES))
+    return [*range(start + 1, end, step), (start + end) // 2]
+
+
+def send_hello(sock, record, method, frag, ack_wait=_ACK_WAIT):
     """Send `record` the chosen way. TCP_NODELAY must be on."""
-    for index, piece in enumerate(plan(record, method, frag)):
-        if index and pause:
-            time.sleep(pause)
+    pieces = plan(record, method, frag)
+    for piece in pieces[:_FIRST_FLIGHT]:
+        sock.sendall(piece)
+    rest = b"".join(pieces[_FIRST_FLIGHT:])
+    if not rest:
+        return
+    # Two records already keep the name apart. One record needs it cut.
+    sni = None if method == RECORDS_PIECES else find_sni(record)
+    sent = len(record) - len(rest)
+    if sni is None or sni[1] <= sent:
+        sock.sendall(rest)
+        return
+    _wait_until_received(sock, ack_wait)
+    for piece in _cut(rest, [point - sent for point in _name_cuts(sni, frag)]):
         sock.sendall(piece)

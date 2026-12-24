@@ -69,6 +69,18 @@ def until(check, seconds=10):
     raise AssertionError("timed out")
 
 
+def find_widget(widget, kind, text=None):
+    child = widget.get_first_child()
+    while child is not None:
+        if isinstance(child, kind) and (text is None or getattr(child, "get_label", lambda: None)() == text):
+            return child
+        found = find_widget(child, kind, text)
+        if found is not None:
+            return found
+        child = child.get_next_sibling()
+    return None
+
+
 def banner(window):
     return window.banner.get_title() if window.banner.get_revealed() else ""
 
@@ -122,6 +134,24 @@ def steps():
     assert w.log.get_n_items() == ui.LOG_MAX_ENTRIES
     assert w.problems_seen["activity events omitted"] == 3
     assert any("Omitted 3 older events" in row.text for row in w.log)
+    w.log.remove_all()
+
+    # A row with a menu is taller than its text; the icon and time stay level.
+    w.proxy.log_q.put(("INFO", "CONNECT  level.test:443"))
+    w._drain_log()
+    site = w.log.get_item(0).text.removeprefix("→").strip()
+    w.stack.set_visible_child_name("activity")
+    yield from until(lambda: (label := find_widget(w.log_pages, ui.Gtk.Label, site))
+                     and label.get_height() > 0)
+    row = find_widget(w.log_pages, ui.Gtk.Label, site).get_parent()
+    assert row.more.get_visible()
+    middles = []
+    for part in (row.icon, row.text, row.time):
+        found, bounds = part.compute_bounds(row)
+        assert found
+        middles.append(bounds.get_y() + bounds.get_height() / 2)
+    assert max(middles) - min(middles) <= 2, middles
+    w.stack.set_visible_child_name("home")
     w.log.remove_all()
 
     w.set_url.set_text("https://resolver.test?key=private-query")
@@ -214,16 +244,6 @@ def steps():
     yield from until(lambda: dialogs() is not None)
     dialog = dialogs()
     yield 300
-    def find_widget(widget, kind, text=None):
-        child = widget.get_first_child()
-        while child is not None:
-            if isinstance(child, kind) and (text is None or getattr(child, "get_label", lambda: None)() == text):
-                return child
-            found = find_widget(child, kind, text)
-            if found is not None:
-                return found
-            child = child.get_next_sibling()
-        return None
     entry = find_widget(dialog, ui.Adw.EntryRow)
     use = find_widget(dialog, ui.Gtk.Button, _("Use This Method"))
     check = _("Open the page in your browser to check access.")

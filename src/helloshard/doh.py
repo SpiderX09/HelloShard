@@ -7,8 +7,10 @@ import socket
 import ssl
 import threading
 import time
+from itertools import zip_longest
 
 from helloshard.config import _DOH_FRAGMENT_SIZE
+from helloshard.shaping import PIECES, send_hello
 
 _doh_ssl_ctx = ssl.create_default_context()
 try:
@@ -23,24 +25,42 @@ except (NotImplementedError, AttributeError):
 _doh_ssl_ctx.minimum_version = ssl.TLSVersion.TLSv1_2
 
 
-def _send_segmented(sock, data, seg_size):
-    """Write the TLS ClientHello in small pieces with TCP_NODELAY on."""
-    if seg_size < 1:
-        seg_size = 1
-    off, n = 0, len(data)
-    while off < n:
-        end = min(off + seg_size, n)
-        chunk_off = off
-        while chunk_off < end:
-            sent = sock.send(data[chunk_off:end])
-            if sent == 0:
-                raise OSError("socket closed during segmented send")
-            chunk_off += sent
-        off = end
-
-
-_MAX_AGE = 10.0  # absolute lifetime, even when lookups are continuous
+# Absolute lifetime, even when lookups are continuous. The built-in resolvers
+# keep an idle connection for about a minute or longer.
+_MAX_AGE = 45.0
+_MAX_IDLE = 4      # spare connections kept, for pages that look up many names
 _MAX_BODY = 65535  # maximum DNS message length
+
+
+# The address that last worked, per resolver, so one that is down is not tried
+# first every time.
+_good_address = {}
+
+
+def _connect(host, port, remaining):
+    """Connect to a resolver, sharing the time left between its addresses, so
+    one that never answers cannot use it all up."""
+    found = socket.getaddrinfo(host, port, type=socket.SOCK_STREAM)
+    families = [[entry for entry in found if entry[0] == family]
+                for family in dict.fromkeys(entry[0] for entry in found)]
+    order = [entry for group in zip_longest(*families) for entry in group if entry]
+    good = _good_address.get((host, port))
+    order.sort(key=lambda entry: entry[4] != good)
+    error = OSError(f"No address for {host}")
+    for index, (family, kind, proto, _name, address) in enumerate(order):
+        sock = None
+        try:
+            sock = socket.socket(family, kind, proto)
+            sock.settimeout(remaining() / (len(order) - index))
+            sock.connect(address)
+        except OSError as exc:
+            error = exc
+            if sock is not None:
+                sock.close()
+            continue
+        _good_address[(host, port)] = address
+        return sock
+    raise error
 
 
 class _Reader(io.RawIOBase):
@@ -66,7 +86,7 @@ class _Connection:
                                          server_hostname=hostname)
         self.timer = None
         self.first = True
-        self.sock = socket.create_connection((host, port), timeout=self.remaining())
+        self.sock = _connect(host, port, self.remaining)
         try:
             self.sock.setsockopt(socket.IPPROTO_TCP, socket.TCP_NODELAY, 1)
             self.exchange(self.tls.do_handshake)
@@ -89,7 +109,8 @@ class _Connection:
             return
         self.sock.settimeout(self.remaining())
         if self.first:
-            _send_segmented(self.sock, data, _DOH_FRAGMENT_SIZE)
+            send_hello(self.sock, data, PIECES, _DOH_FRAGMENT_SIZE,
+                       ack_wait=min(1.0, self.remaining()))
             self.first = False
         else:
             self.sock.sendall(data)
@@ -150,53 +171,55 @@ def _read_response(connection):
         return reply.status, body, reusable
 
 
-# A single spare connection. Concurrent lookups never wait for a busy socket.
-# Clearing the slot invalidates outstanding loans across a stop or restart.
+# Spare connections, newest last. Concurrent lookups never wait for a busy one.
+# Clearing them invalidates outstanding loans across a stop or restart.
 _lock = threading.Lock()
-_idle = None
+_idle = []
 _generation = 0
 
 
 def close_idle():
-    global _idle, _generation
+    global _generation
     with _lock:
         _generation += 1
-        if _idle:
-            _idle[1].close()
-            _idle = None
+        for _key, conn in _idle:
+            conn.close()
+        _idle.clear()
+        _good_address.clear()
 
 
 def _take(key):
-    global _idle
     with _lock:
-        if _idle and _idle[0] == key:
-            _, conn = _idle
-            _idle = None
-            if time.monotonic() < conn.expires:
-                return conn, _generation
-            conn.close()
+        for index in range(len(_idle) - 1, -1, -1):
+            if _idle[index][0] == key:
+                _, conn = _idle.pop(index)
+                if time.monotonic() < conn.expires:
+                    return conn, _generation
+                conn.close()
         return None, _generation
 
 
 def _expire(conn):
-    global _idle
     with _lock:
-        if _idle and _idle[1] is conn:
-            conn.close()
-            _idle = None
+        for index, (_key, idle) in enumerate(_idle):
+            if idle is conn:
+                conn.close()
+                del _idle[index]
+                return
 
 
 def _save(key, conn, generation):
-    global _idle
     with _lock:
         left = conn.expires - time.monotonic()
-        if _idle or generation != _generation or left <= 0:
+        if generation != _generation or left <= 0:
             return False
+        if len(_idle) >= _MAX_IDLE:
+            _idle.pop(0)[1].close()
         if conn.timer is None:
             conn.timer = threading.Timer(left, _expire, args=(conn,))
             conn.timer.daemon = True
             conn.timer.start()
-        _idle = key, conn
+        _idle.append((key, conn))
         return True
 
 
@@ -217,7 +240,9 @@ def get(server_host, path_with_query, headers, timeout, *, tls_hostname,
         if not reused:
             conn = _Connection(server_host, port, tls_hostname, deadline)
         try:
-            status, body, reusable = conn.request(request, deadline)
+            # A kept connection may have died unnoticed: leave time for a new one.
+            status, body, reusable = conn.request(
+                request, time.monotonic() + timeout / 2 if reused else deadline)
             if reusable and _save(key, conn, generation):
                 conn = None
             return status, body

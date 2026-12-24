@@ -16,7 +16,7 @@ from dataclasses import dataclass
 
 from helloshard.dns import resolve_doh
 from helloshard.i18n import _
-from helloshard.shaping import PIECES, RECORDS, RECORDS_PIECES, SPLIT_NAME, describe, plan
+from helloshard.shaping import PIECES, RECORDS, RECORDS_PIECES, SPLIT_NAME, describe, send_hello
 
 DIRECT = -1          # configured DNS, no splitting
 ORDINARY = -2        # no splitting, and the network's own DNS: no HelloShard at all
@@ -150,8 +150,7 @@ def attempt(site, method, frag, address, port=443, context=None,
                 return
             if first[0] and method >= 0:
                 size = 5 + int.from_bytes(data[3:5], "big")
-                for piece in plan(data[:size], method, frag):
-                    sock.sendall(piece)
+                send_hello(sock, data[:size], method, frag)
                 sock.sendall(data[size:])
             else:
                 sock.sendall(data)

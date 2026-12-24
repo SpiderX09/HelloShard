@@ -1435,6 +1435,7 @@ class Window(Adw.ApplicationWindow):
 
     def _network_changed(self, *_args):
         clear_caches()
+        self.proxy.network_changed()
         self._watch_dns()
 
     def _tick(self):
@@ -1538,12 +1539,13 @@ class Window(Adw.ApplicationWindow):
     @staticmethod
     def _setup_log_row(_factory, item):
         row = Gtk.Box(spacing=12, css_classes=["log-row"])
-        row.icon = Gtk.Image(valign=Gtk.Align.START, margin_top=2)
-        row.text = Gtk.Label(xalign=0, hexpand=True, wrap=True, selectable=True,
+        # Everything but the menu button lines up with the first line of text.
+        line = Gtk.Align.BASELINE_CENTER
+        row.icon = Gtk.Image(valign=line)
+        row.text = Gtk.Label(xalign=0, hexpand=True, valign=line, wrap=True, selectable=True,
                              wrap_mode=Pango.WrapMode.WORD_CHAR)
-        row.count = Gtk.Label(css_classes=["caption", "dim-label", "numeric"])
-        row.time = Gtk.Label(valign=Gtk.Align.START, margin_top=2,
-                             css_classes=["caption", "dim-label", "numeric"])
+        row.count = Gtk.Label(valign=line, css_classes=["caption", "dim-label", "numeric"])
+        row.time = Gtk.Label(valign=line, css_classes=["caption", "dim-label", "numeric"])
         row.more = Gtk.MenuButton(icon_name="view-more-symbolic", valign=Gtk.Align.START,
                                   css_classes=["flat", "circular"],
                                   tooltip_text=_("More Options"))

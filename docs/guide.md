@@ -45,7 +45,7 @@ Each method changes only how the start of a connection is sent. The site receive
 
 | Method | What it does | Speed |
 | --- | --- | --- |
-| Small pieces | Sends the first message a few bytes at a time. The 1.x behaviour. | Slower |
+| Small pieces | Sends the start of the first message a few bytes at a time, then cuts the name into pieces. | Slower |
 | Name split | Cuts the message in two places through the site's name. | Fastest |
 | Record split | Divides the site's name between two TLS records. Gets past filters that join packets back together but read one record at a time. | Fast |
 | Record split + pieces | Both. | Slowest |
@@ -123,11 +123,15 @@ The list is kept in `~/.config/sniper/skip-sites.json`, up to 200 entries.
 
 With secure DNS on, HelloShard tries its built-in DNS-over-HTTPS servers in turn. If all of them fail, the site does not load. It uses ordinary DNS, which your network can read and alter, only if you turn on **Allow ordinary DNS as a backup**.
 
-HelloShard caches DNS answers and shares simultaneous lookups for the same name. When several new names need resolving, it can reuse one encrypted connection to the same resolver and profile for up to ten seconds from connection setup. This saves repeated handshakes. The resolver can associate queries sent over that connection. Turning the proxy off closes the idle connection.
+HelloShard caches DNS answers and shares simultaneous lookups for the same name. When several new names need resolving, it can reuse up to four encrypted connections to the same resolver and profile, each for up to 45 seconds from connection setup. This saves repeated handshakes. The resolver can associate queries sent over one connection. Turning the proxy off closes the idle connections.
+
+A built-in server that does not answer is tried last for two minutes, then by one lookup at a time, with longer breaks of up to 16 minutes while it stays unreachable. If two servers report that a site’s own DNS records are broken, HelloShard stops there: ordinary DNS is not asked, even as a backup, because a forged answer looks the same.
+
+Some DNS services block a name, such as an ad server, by answering `0.0.0.0`. HelloShard does not connect there, because that address leads to your own computer. Activity shows the name as blocked by your DNS service.
 
 When a site has several addresses, HelloShard tries IPv4 first. If the connection fails or takes more than 250 milliseconds, it can try another address, including IPv6 when available. These attempts share a ten-second connection timeout. Only the first successful connection receives the browser’s data. Once a site responds, HelloShard passes its response back to the browser, including any access restrictions.
 
-When the desktop reports a network change or the computer wakes from sleep, HelloShard clears cached DNS answers, resolver failures and IPv4 and IPv6 route information. It closes the idle secure DNS connection and retries a lookup interrupted by a network change once. Existing connections stay open. If the network switch interrupted a download or stream, you may need to retry it in the app.
+When the desktop reports a network change or the computer wakes from sleep, HelloShard clears cached DNS answers, resolver failures and IPv4 and IPv6 route information. It closes the idle secure DNS connections and retries a lookup interrupted by a network change once. Connections made through a network you have left are ended as soon as another one is available, so apps can reconnect at once. Other connections stay open. If the network switch interrupted a download or stream, you may need to retry it in the app. A site that stops acknowledging data is given up after two minutes.
 
 Your network can still see the IP addresses you connect to.
 
@@ -148,7 +152,7 @@ Names that only your computer or network knows use your system's DNS instead: an
 - **It is not a VPN.** It does not hide your IP address or add encryption.
 - **It will not beat every filter.** It helps against filters that read the site name from the first packets. Splitting cannot help if all available addresses are blocked or the filter reassembles the whole handshake. A connection test cannot prove which filter, if any, is involved.
 - **Only apps that use the GNOME proxy settings are covered.** Some apps ignore them or have their own.
-- **HTTP/3 traffic does not pass through it.**
+- **HTTP/3 and other UDP traffic, such as most voice and video calls, does not pass through it.** Browsers use HTTP/2 or HTTP/1.1 with a proxy instead.
 - **Only Ubuntu 24.04 and 26.04 with GNOME are tested.** On Ubuntu 26.10, only the Quick Settings toggle is. Avoid it where an administrator manages your proxy settings.
 
 Rules about getting around network filters differ by place and by network. Check the ones that apply to you.
@@ -282,7 +286,7 @@ When you change interface text in the code, run `python3 packaging/translations.
 ## Making a release
 
 1. Set the new version in `src/helloshard/__init__.py`, `packaging/debian/control`, the README's install steps, `CHANGELOG.md` and the releases in `packaging/io.github.SpiderX09.HelloShard.metainfo.xml`.
-2. Once the change is on `main` and its tests pass, push a tag: `git tag v2.21.1 && git push origin v2.21.1`.
+2. Once the change is on `main` and its tests pass, push a tag: `git tag v2.21.2 && git push origin v2.21.2`.
 
 GitHub then tests it, builds the package and the Flatpak, publishes the release and updates the apt repository. The repository lives in a release named `apt`, a prerelease that is never marked latest, because networks that block GitHub Pages usually still allow GitHub release downloads. A copy also goes to GitHub Pages for 2.2.0, which pointed there. The repository is signed with the key in the `APT_SIGNING_KEY` secret. Its public half is `packaging/apt/helloshard-archive-keyring.asc`, which the package installs, and the release fails if the two do not match.
 

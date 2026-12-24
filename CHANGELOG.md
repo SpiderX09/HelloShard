@@ -6,6 +6,31 @@ for its history. The Linux application has been rebranded from SNIper to
 HelloShard; saved preferences and proxy recovery files retain their old paths
 to keep existing installations working.
 
+## 2.21.2 — 2026-12-24
+
+### Fixed
+
+- **Small pieces** did not split the site’s name on real networks. After the
+  first ten pieces, Linux joined the rest into one packet with the whole name
+  in it. The name is now always cut, also with large piece sizes and for the
+  name of a custom resolver. The first pieces are sent as before.
+- A name that your DNS service blocks by answering `0.0.0.0` was looked for on
+  your own computer. HelloShard now refuses it, and Activity says why.
+- A site with broken DNS records took over five seconds to fail, every time,
+  and could bring up the warning that secure DNS cannot be reached. It now
+  fails sooner, without the warning, and ordinary DNS never overrides it.
+- After you switch networks, connections from the old one end at once. Before,
+  they could hang for about 15 minutes while sent data went unanswered.
+- A custom resolver works when the first of its addresses does not answer.
+- In Activity, the icon, count and time line up with the first line of text.
+
+### Performance
+
+- Secure DNS keeps up to four connections for 45 seconds, instead of one for
+  ten, so pages opened later need fewer handshakes.
+- When a built-in DNS server is blocked, one lookup checks on it now and then.
+  Before, all lookups waited for it again every two minutes.
+
 ## 2.21.1 — 2026-12-21
 
 - Small messages that a site sends one after another now reach the browser

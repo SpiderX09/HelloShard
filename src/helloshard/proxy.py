@@ -18,7 +18,7 @@ from concurrent.futures import Future
 
 from helloshard.config import (
     BUFFER, CLIENT_HELLO_TIMEOUT, CONNECT_TIMEOUT, HALF_CLOSE_TIMEOUT,
-    REPLY_WAIT, REQUEST_HEADER_TIMEOUT, _HOP_BY_HOP,
+    REPLY_WAIT, REQUEST_HEADER_TIMEOUT, UNACKED_TIMEOUT, _HOP_BY_HOP,
 )
 from helloshard import dns
 from helloshard.shaping import AUTO, METHODS, PIECES, USES_PIECE_SIZE, send_hello
@@ -48,6 +48,10 @@ def _enable_keepalive(sock):
         sock.setsockopt(socket.IPPROTO_TCP, socket.TCP_KEEPIDLE, 60)
         sock.setsockopt(socket.IPPROTO_TCP, socket.TCP_KEEPINTVL, 15)
         sock.setsockopt(socket.IPPROTO_TCP, socket.TCP_KEEPCNT, 4)
+        # Keepalive never runs while sent data waits for an answer. Linux then
+        # keeps resending for about 15 minutes, and the browser waits with it.
+        sock.setsockopt(socket.IPPROTO_TCP, socket.TCP_USER_TIMEOUT,
+                        int(UNACKED_TIMEOUT * 1000))
     except OSError:
         return
 
@@ -169,20 +173,10 @@ def connect_remote(host, port, use_doh, log_q, doh_url=None, fallback=False):
             sock.close()
 
 
-def send_fragmented(sock, data, frag):
-    if frag < 1:
-        frag = 1
-    off = 0
-    n = len(data)
-    while off < n:
-        end = min(off + frag, n)
-        chunk_off = off
-        while chunk_off < end:
-            sent = sock.send(data[chunk_off:end])
-            if sent == 0:
-                raise OSError("socket closed during fragmented send")
-            chunk_off += sent
-        off = end
+def _log_failure(log_q, host, port, error):
+    # A name the DNS service blocks, such as an ad server, is no problem.
+    level = "INFO" if isinstance(error, dns.BlockedByDNS) else "ERROR"
+    log_q.put((level, f"Could not connect to {host}:{port} -> {error}"))
 
 
 def is_client_hello(d):
@@ -328,7 +322,7 @@ def _automatic(client, remote, host, port, frag, log_q, early, connect, track, m
             try:
                 remote = connect()
             except Exception as e:
-                log_q.put(("ERROR", f"Could not connect to {host}:{port} -> {e}"))
+                _log_failure(log_q, host, port, e)
                 return None, None
             track(remote)
         try:
@@ -374,7 +368,7 @@ def handle_connect(client, host, port, use_doh, frag, log_q, doh_url=None, fallb
         try:
             remote = connect_remote(host, port, use_doh, log_q, doh_url=doh_url, fallback=fallback)
         except Exception as e:
-            log_q.put(("ERROR", f"Could not connect to {host}:{port} -> {e}"))
+            _log_failure(log_q, host, port, e)
             try: client.sendall(_BAD_GATEWAY)
             except OSError: pass
             return
@@ -573,7 +567,7 @@ def handle_http(client, method, url, headers, use_doh, log_q, doh_url=None, fall
             # exactly as the CONNECT path does — never a silent client drop.
             # An IPv6-only target on an IPv4-only host fails cleanly here,
             # rather than collapsing the machine's connectivity state.
-            log_q.put(("ERROR", f"Could not connect to {host}:{port} -> {e}"))
+            _log_failure(log_q, host, port, e)
             try: client.sendall(_BAD_GATEWAY)
             except OSError: pass
             return

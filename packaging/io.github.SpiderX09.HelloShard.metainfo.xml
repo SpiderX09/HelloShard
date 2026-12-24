@@ -93,6 +93,11 @@
     <control>touch</control>
   </supports>
   <releases>
+    <release version="2.21.2" date="2026-12-24">
+      <description>
+        <p>The Small pieces method now always splits the site’s name. Connections recover sooner after you switch networks, and sites with broken or blocked DNS fail quickly with a clear reason.</p>
+      </description>
+    </release>
     <release version="2.21.1" date="2026-12-21">
       <description>
         <p>Fixes a delay of about 40 milliseconds when a site sends small messages one after another.</p>

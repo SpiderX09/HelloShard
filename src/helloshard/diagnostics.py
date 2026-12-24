@@ -19,6 +19,7 @@ _KINDS = (
     ("certificate verification failed", "DNS certificate rejected"),
     ("Public DNS un", "public DNS unavailable"),
     ("All DoH servers failed", "secure DNS unavailable"),
+    ("(SERVFAIL)", "site DNS broken"),
     ("no usable route", "no route"),
     ("no usable address", "site has no address"),
     ("Connection refused", "connection refused"),

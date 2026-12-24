@@ -2,9 +2,12 @@
 import http.client
 import io
 import shutil
+import socket
 import ssl
 import subprocess
 import threading
+import time
+from concurrent.futures import ThreadPoolExecutor
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 
 import pytest
@@ -83,7 +86,7 @@ def test_reconnect_after_explicit_or_unannounced_close(resolver):
 def test_no_recycling_when_busy_or_stopped(resolver):
     query, clients = resolver
     query()
-    key, first = doh._idle
+    (key, first), = doh._idle
     conn, generation = doh._take(key)
     try:
         assert conn is first
@@ -99,10 +102,69 @@ def test_expiry_closes_socket(resolver, monkeypatch):
     query, _ = resolver
     monkeypatch.setattr(doh, "_MAX_AGE", 1.0)
     query()
-    _, conn = doh._idle
+    (_, conn), = doh._idle
     conn.timer.join(timeout=3)
     assert conn.sock.fileno() == -1
-    assert doh._idle is None
+    assert doh._idle == []
+
+
+def test_several_spares_are_kept_but_not_without_limit(resolver):
+    query, clients = resolver
+    with ThreadPoolExecutor(8) as pool:
+        for path in range(8):
+            pool.submit(query, f"/{path}")
+    kept = [conn for _key, conn in doh._idle]
+    assert 1 <= len(kept) <= doh._MAX_IDLE
+    before = set(clients)
+    query()
+    assert clients[-1] in before
+    # Another resolver's connections take the place of the oldest.
+    for number in range(doh._MAX_IDLE):
+        query(profile=f"p{number}")
+    assert len(doh._idle) == doh._MAX_IDLE
+    assert all(conn.sock.fileno() == -1 for conn in kept)
+
+
+def test_a_kept_connection_that_went_silent_leaves_time_for_a_new_one(resolver, monkeypatch):
+    query, clients = resolver
+    query()
+    (_, conn), = doh._idle
+    ours, _silent = socket.socketpair()
+    conn.sock.close()
+    conn.sock = ours
+    assert query() == (200, b"test")
+    assert len(set(clients)) == 2
+    _silent.close()
+
+
+def test_a_resolver_address_that_never_answers_does_not_use_up_the_time(monkeypatch):
+    doh.close_idle()
+    with socket.create_server(("127.0.0.1", 0)) as server, \
+            socket.socket() as full:
+        port = server.getsockname()[1]
+        # A listener whose queue is full: further connections get no answer.
+        full.bind(("127.0.0.2", port))
+        full.listen(0)
+        fillers = []
+        for _ in range(3):
+            filler = socket.socket()
+            filler.setblocking(False)
+            filler.connect_ex(("127.0.0.2", port))
+            fillers.append(filler)
+        monkeypatch.setattr(socket, "getaddrinfo", lambda *a, **k: [
+            (socket.AF_INET, socket.SOCK_STREAM, 6, "", (ip, port))
+            for ip in ("127.0.0.2", "127.0.0.1")])
+        try:
+            for longest in (1.5, 0.3):      # the one that worked goes first next time
+                began = time.monotonic()
+                with doh._connect("resolver.test", port,
+                                  lambda: began + 2 - time.monotonic()) as sock:
+                    assert sock.getpeername()[0] == "127.0.0.1"
+                assert time.monotonic() - began < longest
+        finally:
+            for filler in fillers:
+                filler.close()
+            doh.close_idle()
 
 
 @pytest.mark.parametrize("framing", [
