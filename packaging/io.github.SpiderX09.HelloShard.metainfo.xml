@@ -93,6 +93,17 @@
     <control>touch</control>
   </supports>
   <releases>
+    <release version="2.22.1" date="2026-12-24">
+      <description>
+        <p>More trustworthy results, and a faster start on new sites.</p>
+        <ul>
+          <li>Find What Works no longer opens many connections to a site at once, which could make some networks block it</li>
+          <li>Automatic no longer mistakes a block page for a method that works</li>
+          <li>New sites start with the method that already works for others on the same network</li>
+          <li>Activity notices more connections that stop partway</li>
+        </ul>
+      </description>
+    </release>
     <release version="2.22.0" date="2026-12-24">
       <description>
         <p>Honest results on networks that cut connections off, and shorter waits.</p>

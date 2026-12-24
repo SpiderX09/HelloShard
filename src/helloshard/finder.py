@@ -29,6 +29,9 @@ ENOUGH = 65536           # bytes received that show a connection is not cut off 
 STALL_TIMEOUT = 5.0      # silence in the middle of a page that means "cut off"
 PAGE_TIMEOUT = 12.0      # longest download; a page still arriving then is fine
 _MAX_REDIRECTS = 3
+# Some filters are reported to freeze a site for two minutes after more than
+# three connections less than about 0.4 s apart. The test must not cause that.
+SPACING = 0.5
 
 # What to try, and which working one to recommend first: the lightest.
 CANDIDATES = ((DIRECT, 0), (SPLIT_NAME, 2), (RECORDS, 2), (PIECES, 2),
@@ -313,8 +316,8 @@ def _ordinary_address(site):
 
 def find(site, use_doh=True, doh_url=None, fallback=False, report=None,
          port=443, context=None, resolve=resolve_doh, ordinary=_ordinary_address):
-    """Try every candidate at once and return the attempts, in candidates()
-    order. `report(attempt)` is called from worker threads as each finishes.
+    """Try every candidate, starting them one shortly after another, and
+    return the attempts, in candidates() order. `report(attempt)` is called from worker threads as each finishes.
     Raises OSError when the site's address cannot be found."""
     address = resolve(site, use_doh, queue.Queue(), custom_doh_url=doh_url or None,
                       allow_fallback=fallback)
@@ -327,6 +330,17 @@ def find(site, use_doh=True, doh_url=None, fallback=False, report=None,
             return address
         return resolve(host, use_doh, queue.Queue(), custom_doh_url=doh_url or None,
                        allow_fallback=fallback)
+
+    turn = threading.Lock()
+    next_start = 0.0
+
+    def spaced(*args, **kwargs):
+        """attempt(), but no sooner than SPACING after the one before."""
+        nonlocal next_start
+        with turn:
+            time.sleep(max(0, next_start - time.monotonic()))
+            next_start = time.monotonic() + SPACING
+        return attempt(*args, **kwargs)
 
     def follow(result, where):
         """Go on to the page itself when the home address only redirects to
@@ -341,7 +355,7 @@ def find(site, use_doh=True, doh_url=None, fallback=False, report=None,
             except OSError:
                 break
             host, path = target
-            after = attempt(host, result.method, result.frag, where, port, context, path=path)
+            after = spaced(host, result.method, result.frag, where, port, context, path=path)
             result = replace(after, seconds=result.seconds + after.seconds)
         return result
 
@@ -353,7 +367,7 @@ def find(site, use_doh=True, doh_url=None, fallback=False, report=None,
         except OSError:
             results[index] = Attempt(method, frag, False, 0.0, DNS, stage="dns")
         else:
-            results[index] = follow(attempt(site, method, frag, where, port, context), where)
+            results[index] = follow(spaced(site, method, frag, where, port, context), where)
         if report is not None:
             report(results[index])
 

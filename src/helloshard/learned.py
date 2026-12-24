@@ -2,8 +2,11 @@
 
 When a site's connection is reset or gets no answer, the proxy tries the next
 method on a fresh connection, and remembers the one that got through. Only
-sites that need something other than the first method are kept, in a file
-that never leaves this computer and is left out of bug reports.
+sites that need something other than what would be tried first are kept, in a
+file that never leaves this computer and is left out of bug reports.
+
+A site not seen before starts with what works for its sibling addresses, or
+else for several other sites on the same network.
 
 Filters differ between networks and change over time, so each entry belongs to
 the network it was learned on and is dropped after a month without use.
@@ -31,6 +34,17 @@ _REFRESH_SECONDS = 86400     # write down that an entry is in use this often
 FAILURE_SECONDS = 60         # how long a site that nothing got through to is hurried
 _VERSION = 2
 _ANY = "any"                 # entries from before networks were told apart
+
+
+def _family(host):
+    """What the addresses of one site share: 'example.org' for
+    'img.example.org'. Only good enough for a guess. None for IP addresses."""
+    labels = host.split(".")
+    if len(labels) < 2 or ":" in host or labels[-1].isdigit():
+        return None
+    # example.co.uk, example.com.au
+    size = 3 if len(labels) > 2 and len(labels[-1]) == 2 and len(labels[-2]) <= 3 else 2
+    return ".".join(labels[-size:])
 
 
 def _default_path():
@@ -92,6 +106,30 @@ class Learned:
                 return key, entry
         return None, None
 
+    def _guess(self, host):
+        """(method, size) to start with at a site not seen before. Called
+        with the lock."""
+        here, family = self._here(), _family(host)
+        oldest = time.time() - KEEP_SECONDS
+        votes = {}                      # (method, size): the sites it works for
+        sibling = None
+        for (network, other), entry in self._sites.items():
+            if other == host or entry[2] < oldest or network not in (here, _ANY):
+                continue
+            related = _family(other)
+            if family and related == family:
+                sibling = entry[:2]     # the latest one counts
+            if here and network == here:
+                votes.setdefault(entry[:2], set()).add(related or other)
+        if sibling:
+            return sibling
+        first = (ORDER[0], 0)
+        best = max(votes, key=lambda entry: len(votes[entry]), default=first)
+        # One site may have reasons of its own; two suggest the network.
+        if len(votes.get(best, ())) >= 2 and len(votes[best]) > len(votes.get(first, ())):
+            return best
+        return first
+
     def _save(self):
         data = json.dumps({"version": _VERSION, "salt": self._salt,
                            "sites": [[*key, *entry] for key, entry in self._sites.items()]},
@@ -123,13 +161,14 @@ class Learned:
     def order(self, host, frag):
         """(method, piece size) pairs to try for `host`, best guess first."""
         tries = [(m, frag) for m in ORDER]
-        known = self.get(host)
-        if known is not None:
-            method, size = known
-            known = (method, size if method in USES_PIECE_SIZE else frag)
-            if known in tries:
-                tries.remove(known)
-            tries.insert(0, known)
+        host = host.lower()
+        with self._lock:
+            _key, entry = self._find(host)
+            method, size = entry[:2] if entry else self._guess(host)
+        best = (method, size if method in USES_PIECE_SIZE else frag)
+        if best in tries:
+            tries.remove(best)
+        tries.insert(0, best)
         return tries
 
     def worked(self, host, method, frag):
@@ -140,8 +179,9 @@ class Learned:
         with self._lock:
             self._failures.pop(host, None)
             key, known = self._find(host)
-            if known is None and method == ORDER[0]:
-                return False            # the first method needs no record
+            guess = self._guess(host)
+            if known is None and entry == guess:
+                return False            # it is tried first without a record
             changed = known is None or known[:2] != entry
             here = (self._here(), host)
             if not changed and key == here and now - known[2] < _REFRESH_SECONDS:
@@ -149,7 +189,7 @@ class Learned:
                 return False
             self._sites.pop((_ANY, host), None)
             self._sites.pop(here, None)
-            if method != ORDER[0]:
+            if method != ORDER[0] or guess != entry:
                 self._sites[here] = (*entry, now)
                 self._drop_old()
                 while len(self._sites) > MAX_SITES:
