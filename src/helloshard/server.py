@@ -17,7 +17,7 @@ from helloshard.linuxproxy import (
     UnrecordableProxyValue, proxy_enable, proxy_restore, proxy_update_skip,
     recover_orphaned_proxy,
 )
-from helloshard import skiplist
+from helloshard import learned, skiplist
 
 _TRANSIENT_ERRNO = frozenset(
     getattr(errno, name) for name in (
@@ -190,6 +190,7 @@ class ProxyServer:
                 except OSError: pass
                 raise
             clear_caches()
+            learned.shared().forget_failures()
             self._conns = _Connections()
             self.port = port
             self.addr = f"127.0.0.1:{port}"
@@ -275,6 +276,7 @@ class ProxyServer:
     def network_changed(self):
         """Let go of connections made through a network that is gone, so apps
         open new ones now instead of waiting for replies that cannot come."""
+        learned.shared().forget_failures()
         ended = self._conns.close_stranded()
         if ended:
             self.log_q.put(("INFO", "The network changed; ended connections "

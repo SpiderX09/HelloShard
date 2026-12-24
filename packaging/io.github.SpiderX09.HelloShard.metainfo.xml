@@ -93,6 +93,17 @@
     <control>touch</control>
   </supports>
   <releases>
+    <release version="2.22.0" date="2026-12-24">
+      <description>
+        <p>Honest results on networks that cut connections off, and shorter waits.</p>
+        <ul>
+          <li>Find What Works downloads part of the page, and says when a network cuts the connection off partway</li>
+          <li>Sites that never answer give up after 10 seconds instead of 24</li>
+          <li>Automatic remembers methods separately for each network</li>
+          <li>The update check works through HelloShard, and says when it fails</li>
+        </ul>
+      </description>
+    </release>
     <release version="2.21.2" date="2026-12-24">
       <description>
         <p>The Small pieces method now always splits the site’s name. Connections recover sooner after you switch networks, and sites with broken or blocked DNS fail quickly with a clear reason.</p>

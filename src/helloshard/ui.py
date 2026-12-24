@@ -132,6 +132,7 @@ class Window(Adw.ApplicationWindow):
         self._close_prompt = None
         self._dns_blocked = False
         self.new_version = None
+        self._update_check_failed = False
         self.problems_seen = Counter()
 
         self.settings = load_linux_settings() or default_settings()
@@ -796,10 +797,13 @@ class Window(Adw.ApplicationWindow):
         return row
 
     @staticmethod
-    def _updates_row():
+    def _updates_text():
+        return _("Checks GitHub at startup and every 24 hours while running")
+
+    def _updates_row(self):
         # Flathub brings updates itself, through GNOME Software.
         return Adw.SwitchRow(title=_("Check for updates"),
-                             subtitle=_("Checks GitHub at startup and every 24 hours while running"),
+                             subtitle=self._updates_text(),
                              visible=not updates.from_flathub())
 
     def _login_changed(self, row, *_args):
@@ -872,6 +876,8 @@ class Window(Adw.ApplicationWindow):
     @staticmethod
     def _problem(result):
         problem = result.problem
+        if problem == finder.CUT_OFF:
+            return _("Cut off after {size} KB").format(size=result.received // 1024)
         if problem == finder.TIMEOUT:
             return {"tcp": _("Timed out connecting"),
                     "tls": _("Timed out during TLS"),
@@ -890,11 +896,12 @@ class Window(Adw.ApplicationWindow):
     @staticmethod
     def _http_advice(status):
         if status == 405:
-            return _("The server does not allow this HEAD request. Try opening the page in your browser.")
+            return _("The server does not allow this test request. Try opening the page in your browser.")
         if status == 429:
             return _("Too many requests. Wait before trying again.")
         if status in (401, 403):
-            return _("The server denied this request. Open the site in your browser to check its access requirements.")
+            return _("The connection reached the site, but it denied this request. "
+                     "Some sites refuse automated tests like this one. Try the page in your browser.")
         if status >= 500:
             return _("The server reported an error. Try again later.")
         return _("The server rejected this test request. A browser may get a different response.")
@@ -908,6 +915,11 @@ class Window(Adw.ApplicationWindow):
                 return (_("Without HelloShard: HTTP {outside} · With your DNS settings: HTTP {direct}").format(
                     outside=outside, direct=direct), advice)
             return _("Server replied with HTTP {status}").format(status=best.status), advice
+        if kind == finder.CUT_OFF:
+            return (_("The connection was cut off partway"),
+                    _("The site answered, but its page stopped arriving after about {size} KB. "
+                      "Some networks cut connections off like this, and no method here "
+                      "got past it.").format(size=best.received // 1024))
         return {
             "direct": (_("The site’s home address replied without HelloShard"),
                        _("This checks the home address only. Other pages, sign-in and media can behave differently.")),
@@ -935,7 +947,7 @@ class Window(Adw.ApplicationWindow):
                           css_classes=["suggested-action"])
         site.add_suffix(test)
         ask = Adw.PreferencesGroup(
-            description=_("Tests the site’s home address over HTTPS without signing in or following redirects. "
+            description=_("Downloads the start of the site’s home page over HTTPS, without signing in. "
                           "The comparison also asks your system DNS for the site name."))
         ask.add(site)
         results = Adw.PreferencesGroup(title=_("Methods"), visible=False)
@@ -995,7 +1007,7 @@ class Window(Adw.ApplicationWindow):
                              else "window-close-symbolic",
                              css_classes=["success" if result.ok else "dim-label"])
             row.add_suffix(mark)
-            if result.status:
+            if result.status and result.problem != finder.CUT_OFF:
                 detail = _("HTTP {status} in {seconds} s").format(
                     status=result.status, seconds=locale.format_string("%.1f", result.seconds))
             elif result.ok:
@@ -1047,6 +1059,11 @@ class Window(Adw.ApplicationWindow):
                 else:
                     title, text = self._test_outcome(kind, best, attempts)
             good = error is None and kind in ("found", "direct", "configured")
+            if good:
+                shown = matched if kind == "found" and matched else best
+                if 0 < shown.received < finder.ENOUGH:
+                    text += " " + _("The page was small, so this could not show whether "
+                                    "longer downloads are cut off.")
             outcome_title.set_label(title)
             outcome_text.set_label(text)
             outcome_text.set_visible(bool(text))
@@ -1323,6 +1340,8 @@ class Window(Adw.ApplicationWindow):
         self.restore_failed = False
         self._set_state(ON)
         self._ask_for_login_entry()
+        if self._update_check_failed:
+            self._check_updates()       # GitHub may be reachable through the proxy
 
     def stop(self, then=None):
         """End the session, then call `then(ok)`."""
@@ -1398,11 +1417,27 @@ class Window(Adw.ApplicationWindow):
                                           and self.settings["welcomed"]):
             return
 
-        def found(version):
-            self.new_version = version
-            self._refresh_banner()
+        proxy = self.proxy.addr if self.state == ON else None
 
-        self._run(updates.newer_version, found)
+        def work():
+            try:
+                return updates.newer_version(proxy), False
+            except updates.CheckFailed:
+                return None, True
+
+        def found(result):
+            version, self._update_check_failed = result
+            if self._update_check_failed and proxy is None and self.state == ON:
+                self._check_updates()       # the proxy was turned on meanwhile
+                return
+            self.set_updates.set_subtitle(
+                _("Could not check. HelloShard tries again when you turn the proxy on")
+                if self._update_check_failed else self._updates_text())
+            if not self._update_check_failed:
+                self.new_version = version
+                self._refresh_banner()
+
+        self._run(work, found)
 
     def _open_releases(self):
         Gtk.UriLauncher.new(updates.RELEASES_URL).launch(self, None, None)

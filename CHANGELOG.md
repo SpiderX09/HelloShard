@@ -6,6 +6,38 @@ for its history. The Linux application has been rebranded from SNIper to
 HelloShard; saved preferences and proxy recovery files retain their old paths
 to keep existing installations working.
 
+## 2.22.0 — 2026-12-24
+
+### Fixed
+
+- **Find What Works** called a site working as soon as it replied. Some
+  networks let a connection begin and then cut it off after a few packets, so
+  the page never loaded. The test now downloads the start of the page, follows
+  redirects within the site, and says when the connection was cut off. The
+  methods here may not get past such a network, and the result says that too.
+- Activity says when a connection stops partway.
+- When a site denies the test, as Wikipedia does, Find What Works now says that
+  the site was reached and may only be refusing automated requests.
+- With **Automatic**, a site that never answers held each connection for 24
+  seconds, every time. All methods now share ten seconds, and the site gets
+  three for the next minute. A slow site can still answer an earlier method
+  while the next one is tried.
+- The update check goes through HelloShard while the proxy is on, so it works
+  where GitHub is blocked. When it fails, Settings says so, and it is repeated
+  when you turn the proxy on. The guide explains how to do the same for APT.
+
+### Changed
+
+- Automatic remembers methods separately for each network, and forgets those
+  not used for 30 days. Sites it already knows are kept.
+
+### Project
+
+- The test that checks real packets on a slow link was skipped in GitHub's
+  tests. It now has its own job, which fails if it cannot run.
+- GitHub Actions are pinned to exact commits.
+- Added a security policy.
+
 ## 2.21.2 — 2026-12-24
 
 ### Fixed

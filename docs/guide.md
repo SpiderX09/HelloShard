@@ -34,7 +34,7 @@ Activity keeps the most recent 2,000 rows in memory. Consecutive identical messa
 | Sites that skip HelloShard | Local network | For sites that do not work through HelloShard, or that you want to reach directly. See [Sites that skip HelloShard](#sites-that-skip-helloshard). |
 | Language | Same as the system | To use HelloShard in another language than your desktop. It changes when HelloShard opens again; **Restart Now** does that for you, and turns the proxy back on if it was on. |
 | Turn on at login | Off | To start the proxy in the background when you log in. |
-| Check for updates | On | After setup, the app checks GitHub at startup and every 24 hours while running. Turn this off to stop those checks. |
+| Check for updates | On | After setup, the app checks GitHub at startup and every 24 hours while running, through the proxy while it is on. A check that fails says so here, and is repeated when you turn the proxy on. Turn this off to stop those checks. |
 | Detailed activity | Off | When tracking down a problem. |
 
 You can change settings while the proxy is on. HelloShard offers to restart it when a change needs that.
@@ -53,9 +53,13 @@ Each method changes only how the start of a connection is sent. The site receive
 
 #### Automatic
 
-With **Automatic**, HelloShard sends each new connection the way it last worked for that site, Name split if it knows of none. If the site resets the connection, answers with anything but the start of a secure connection, or stays silent for 6 seconds, HelloShard opens a fresh connection and tries Record split, then Small pieces, then Record split + pieces. Your browser waits a little longer, and sees nothing else.
+With **Automatic**, HelloShard sends each new connection the way it last worked for that site, Name split if it knows of none. If the site resets the connection or answers with anything but the start of a secure connection, HelloShard opens a fresh one and tries Record split, then Small pieces, then Record split + pieces. If the site stays silent for a few seconds, the next method starts beside the first, and whichever is answered first is used. Your browser waits a little longer, and sees nothing else.
+
+All methods together get ten seconds. When none is answered in that time, HelloShard gives that site only three seconds for the next minute, or until the network changes, so a dead site does not hold up every page that refers to it.
 
 The method that gets through is remembered for that site, so its next connections go straight through. When nothing gets through, Activity says so; this alone does not identify the cause (see [Limits](#limits)).
+
+Methods are remembered separately for each network, because filters differ: what works at home may not work on mobile data. HelloShard tells networks apart by the router's hardware address, of which it stores only a salted hash. A method not used for 30 days is dropped.
 
 Only sites that need something other than Name split are remembered, up to 1,000, in `~/.local/state/sniper/learned-methods.json`. The list never leaves your computer. **Copy diagnostics** includes how many sites it holds, never which ones. **Settings → Remembered sites → Forget** empties it.
 
@@ -63,13 +67,15 @@ A slow site can make Automatic move on when it did not need to. That costs a mom
 
 ### Find what works
 
-Press **Site Still Blocked?** on Home, or **Find what works** in Settings. Enter a site name. If you paste a URL, HelloShard uses only the name. The test sends an HTTPS `HEAD /` request for each method. It checks the certificate, sends no browser cookies and does not follow redirects. It cannot test a specific page, account, video or QR login.
+Press **Site Still Blocked?** on Home, or **Find what works** in Settings. Enter a site name. If you paste a URL, HelloShard uses only the name. For each method, the test opens the site's home page over HTTPS and downloads about the first 64 KB. It checks the certificate, sends no browser cookies, and names itself to the site as HelloShard. It follows up to three redirects, only within the same site, with or without `www.`. It cannot test a specific page, account, video or QR login.
+
+The download matters because some networks let every connection begin and then cut it off after a few packets. A site then seems to answer, but its pages never load. The test reports this as **The connection was cut off partway**. Most home pages are long enough to show it; when one is not, the result says so.
 
 **DNS privacy.** With Secure DNS on, this manual comparison also asks the system resolver for the site name to test **Without HelloShard**. That lookup can be visible to the network even when ordinary DNS fallback is off. Normal proxy traffic keeps its existing DNS policy.
 
 Press **Ctrl+T** to open the test with the keyboard. Enter a site and press **Enter**. Focus moves from the progress message to the result unless you move away during the test. Press **Tab** to review the available actions and individual methods.
 
-Each row shows the HTTP status and elapsed time after DNS resolution, or the connection error. A timeout can occur while opening the connection, negotiating TLS or waiting for HTTP. If the initial secure lookup fails, no methods are tested. A 2xx response or 3xx redirect confirms a reply to this request. While the proxy is on, the test uses its active DNS and method settings. Pending edits take effect after a restart. While off, the test uses the settings selected for the next start.
+Each row shows the HTTP status and elapsed time after DNS resolution, or the connection error. A timeout can occur while opening the connection, negotiating TLS or waiting for HTTP. If the initial secure lookup fails, no methods are tested. A 2xx response or 3xx redirect confirms a reply to this request, and only counts as working if the page kept arriving. While the proxy is on, the test uses its active DNS and method settings. Pending edits take effect after a restart. While off, the test uses the settings selected for the next start.
 
 If several splitting methods get a reply, the result highlights your current method when it worked. Otherwise, HelloShard offers the first successful method in its preference order. **Use This Method** restarts a running proxy and applies other pending settings too. Automatic can remember the successful method. A refusal on the direct tests does not trigger a method change. When the two unsplit tests return different HTTP codes and one is an error, compare both codes. They describe individual requests and cannot establish why the replies differed. If any test gets HTTP 429, HelloShard advises waiting and skips method recommendations and learning for this run.
 
@@ -77,9 +83,10 @@ If several splitting methods get a reply, the result highlights your current met
 | --- | --- |
 | TLS handshake timed out | The connection opened. Try another site to see whether secure connections fail elsewhere. |
 | No valid HTTP reply after TLS | The certificate passed verification. Check the page in your browser. |
-| HTTP 401 or 403 | The server denied this request. Check the site in a browser. |
-| HTTP 405 | The server may reject `HEAD` even when the page opens normally. |
-| HTTP 429 | Wait before testing again. Each test makes several requests. |
+| HTTP 401 or 403 | The connection reached the site, but it denied this request. Some sites, such as Wikipedia, refuse automated tests like this one. Try the page in a browser. |
+| Cut off partway | The site answered, then nothing more arrived. Splitting changes only the start of a connection, so it may not get past a network that does this. Try another network, or a VPN. |
+| HTTP 405 | The server refused this kind of request. The page may open normally in a browser. |
+| HTTP 429 | Wait before testing again. Each test makes several requests, and downloads up to about half a megabyte. |
 | HTTP 5xx | The server or a gateway reported an error. Try again later. |
 | Certificate rejected | Check the name and system clock. Keep certificate verification enabled. |
 | Connection closed, refused or timed out | Check another site and your connection. These errors alone cannot establish filtering. |
@@ -150,7 +157,7 @@ Names that only your computer or network knows use your system's DNS instead: an
 ## Limits
 
 - **It is not a VPN.** It does not hide your IP address or add encryption.
-- **It will not beat every filter.** It helps against filters that read the site name from the first packets. Splitting cannot help if all available addresses are blocked or the filter reassembles the whole handshake. A connection test cannot prove which filter, if any, is involved.
+- **It will not beat every filter.** It helps against filters that read the site name from the first packets. Splitting cannot help if all available addresses are blocked, the filter reassembles the whole handshake, or the network cuts connections off after a certain amount of data. A connection test cannot prove which filter, if any, is involved.
 - **Only apps that use the GNOME proxy settings are covered.** Some apps ignore them or have their own.
 - **HTTP/3 and other UDP traffic, such as most voice and video calls, does not pass through it.** Browsers use HTTP/2 or HTTP/1.1 with a proxy instead.
 - **Only Ubuntu 24.04 and 26.04 with GNOME are tested.** On Ubuntu 26.10, only the Quick Settings toggle is. Avoid it where an administrator manages your proxy settings.
@@ -160,6 +167,15 @@ Rules about getting around network filters differ by place and by network. Check
 ## Troubleshooting
 
 **A site is still blocked.** Press **Site Still Blocked?** on Home and test the site. With Automatic, HelloShard remembers the method that works; with another method, switch to the one it suggests. Then restart the browser. See the [results guide](#find-what-works) for the next step.
+
+**Pages start to load and then stop.** If Activity says that a connection stopped partway, the site answered but the rest was lost on the way. Your network may be cutting connections off. No method in HelloShard is known to get past that.
+
+**Updates do not arrive.** APT does not use GNOME's proxy, so it cannot get HelloShard's updates where GitHub is blocked. Turn the proxy on and send APT through it, using the port from Settings:
+
+```sh
+sudo apt -o Acquire::https::Proxy=http://127.0.0.1:8881 update
+sudo apt -o Acquire::https::Proxy=http://127.0.0.1:8881 install --only-upgrade helloshard-linux
+```
 
 **"Secure DNS cannot be reached."** Check that you are online. Check the resolver address and try again later. The resolver may be unavailable or the network may be interfering. Try a custom resolver, or allow ordinary DNS as a backup if you accept that your network can read and alter lookups.
 
@@ -237,7 +253,8 @@ Its settings are in `~/.var/app/io.github.SpiderX09.HelloShard/config/sniper/`, 
 | `src/helloshard/autostart.py`, `updates.py`, `diagnostics.py` | Turn on at login, update check, bug report details |
 | `packaging/shell-extension/`, `src/helloshard/shellext.py` | The Quick Settings toggle, and its text for translation |
 | `src/helloshard/apps.py` | Opening apps that ignore the proxy through HelloShard |
-| `src/helloshard/learned.py` | The sites Automatic remembers |
+| `src/helloshard/learned.py`, `networks.py` | The sites Automatic remembers, and which network they belong to |
+| `src/helloshard/records.py` | Noticing a connection that is cut off partway |
 | `src/helloshard/skiplist.py` | Sites that skip HelloShard |
 | `src/helloshard/linuxproxy.py`, `src/watch_proxy.py` | Saving, verifying and restoring GNOME proxy settings after a stop or crash |
 | `src/helloshard/i18n.py`, `po/` | Translations |
@@ -286,7 +303,7 @@ When you change interface text in the code, run `python3 packaging/translations.
 ## Making a release
 
 1. Set the new version in `src/helloshard/__init__.py`, `packaging/debian/control`, the README's install steps, `CHANGELOG.md` and the releases in `packaging/io.github.SpiderX09.HelloShard.metainfo.xml`.
-2. Once the change is on `main` and its tests pass, push a tag: `git tag v2.21.2 && git push origin v2.21.2`.
+2. Once the change is on `main` and its tests pass, push a tag: `git tag v2.22.0 && git push origin v2.22.0`.
 
 GitHub then tests it, builds the package and the Flatpak, publishes the release and updates the apt repository. The repository lives in a release named `apt`, a prerelease that is never marked latest, because networks that block GitHub Pages usually still allow GitHub release downloads. A copy also goes to GitHub Pages for 2.2.0, which pointed there. The repository is signed with the key in the `APT_SIGNING_KEY` secret. Its public half is `packaging/apt/helloshard-archive-keyring.asc`, which the package installs, and the release fails if the two do not match.
 

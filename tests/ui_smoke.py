@@ -12,6 +12,7 @@ import socket
 import subprocess
 import sys
 import tempfile
+import threading
 import traceback
 
 _HOME = tempfile.mkdtemp(prefix="helloshard-smoke-")
@@ -40,7 +41,7 @@ import helloshard.ui as ui  # noqa: E402
 from helloshard.i18n import _  # noqa: E402
 from gi.repository import GLib  # noqa: E402
 
-ui.updates.newer_version = lambda: "9.9.9"
+ui.updates.newer_version = lambda proxy=None: "9.9.9"
 app = ui.HelloShardApp()
 failed = True
 
@@ -224,7 +225,7 @@ def steps():
     assert w.set_method.get_subtitle() == _("Record split")
     assert w.method_note.get_label() == ui.shaping.explanation(ui.shaping.RECORDS)
 
-    # Exercise the real verdict and dialog with controlled HEAD replies.
+    # Exercise the real verdict and dialog with controlled replies.
     tested_dns = []
 
     def replies(*working):
@@ -359,6 +360,15 @@ def steps():
     def unavailable(*args, **kwargs):
         raise OSError("custom DoH endpoint failed; no other DNS resolver was used")
 
+    # A page that stops arriving is not a success, even though the site replied.
+    ui.finder.find = lambda name, *a, report=None, **k: [
+        (report(r), r)[1] for r in (
+            ui.finder.Attempt(m, f, False, 5, ui.finder.CUT_OFF, 200, "page", 16384)
+            for m, f in ui.finder.candidates(True))]
+    entry.emit("entry-activated")
+    yield from until(lambda: entry.get_sensitive())
+    assert find_widget(dialog, ui.Gtk.Label, _("The connection was cut off partway"))
+    assert find_widget(dialog, ui.Gtk.Label, _("Cut off after {size} KB").format(size=16))
     ui.finder.find = unavailable
     entry.set_text("dns.test")
     entry.emit("entry-activated")
@@ -367,15 +377,28 @@ def steps():
     assert not use.get_visible()
 
     # Never learn or suggest a method from a rate limit.
-    ui.finder.find = lambda name, *a, report=None, **k: [
-        (report(r), r)[1] for r in (ui.finder.Attempt(m, f, False, 0.1, "http", 429)
-                                    for m, f in ui.finder.candidates(True))]
+    # The answer waits until the user has pressed Tab on the drawn dialog.
+    tabbed = threading.Event()
+
+    def limited(name, *_args, report=None, **_kwargs):
+        tabbed.wait(10)
+        rows = [ui.finder.Attempt(m, f, False, 0.1, "http", 429)
+                for m, f in ui.finder.candidates(True)]
+        for row in rows:
+            report(row)
+        return rows
+
+    ui.finder.find = limited
     entry.set_text("limited.test")
     entry.emit("entry-activated")
     assert w.get_focus().has_css_class("test-progress")
+    yield from until(lambda: w.get_focus().get_mapped())
+    assert w.get_focus().has_css_class("test-progress")
     assert w.child_focus(ui.Gtk.DirectionType.TAB_FORWARD)
     moved_to = w.get_focus()
-    assert moved_to and not moved_to.has_css_class("test-progress")
+    assert moved_to and moved_to.get_mapped() and moved_to.is_ancestor(dialog)
+    assert not moved_to.has_css_class("test-progress")
+    tabbed.set()
     title = _("Server replied with HTTP {status}").format(status=429)
     yield from until(lambda: find_widget(dialog, ui.Gtk.Label, title) is not None)
     assert not find_widget(dialog, ui.Gtk.Button, _("Use This Method")).get_visible()
@@ -393,11 +416,46 @@ def steps():
     assert _("Secure DNS cannot be reached, so sites may not load") == banner(w)
     w._dns_blocked = False
 
+    # A failed check says so, and turning the proxy on tries again through it.
+    asked = []
+
+    def blocked(proxy=None):
+        asked.append(proxy)
+        raise ui.updates.CheckFailed("URLError")
+
+    working, ui.updates.newer_version = ui.updates.newer_version, blocked
     w._check_updates()
-    yield from until(lambda: "9.9.9" in banner(w))
+    failed = _("Could not check. HelloShard tries again when you turn the proxy on")
+    yield from until(lambda: w.set_updates.get_subtitle() == failed)
+    assert asked[-1] == (w.proxy.addr if w.state == ui.ON else None)
+    ui.updates.newer_version = working
+    w._check_updates()
+    # The banner may already show 9.9.9 from the check at start.
+    yield from until(lambda: w.set_updates.get_subtitle() != failed and "9.9.9" in banner(w))
     assert banner(w) == (_("HelloShard {version} arrives with your next software updates")
                          if ui.updates.comes_with_system_updates()
                          else _("HelloShard {version} is available")).format(version="9.9.9")
+
+    # A direct check that fails after the proxy came on is repeated through it.
+    state, asked, turned_on = w.state, [], threading.Event()
+
+    def blocked_directly(proxy=None):
+        asked.append(proxy)
+        if proxy is None:
+            turned_on.wait(10)
+            raise ui.updates.CheckFailed("URLError")
+        return "9.9.9"
+
+    ui.updates.newer_version = blocked_directly
+    w.state = ui.OFF
+    w._check_updates()
+    w.state = ui.ON
+    turned_on.set()
+    yield from until(lambda: len(asked) >= 2)
+    yield 200
+    assert asked[0] is None and asked[1] == w.proxy.addr
+    assert w.set_updates.get_subtitle() != failed
+    w.state, ui.updates.newer_version = state, working
 
     w.set_login.set_active(True)
     assert ui.autostart.is_enabled()

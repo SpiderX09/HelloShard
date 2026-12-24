@@ -3,6 +3,8 @@ from __future__ import annotations
 
 import io
 import queue
+import socket
+import threading
 
 import pytest
 
@@ -104,7 +106,7 @@ def test_updates_through_apt_follow_the_sources_file(monkeypatch, tmp_path):
 
 def test_update_check(monkeypatch):
     def answer(body):
-        monkeypatch.setattr(updates.urllib.request, "urlopen",
+        monkeypatch.setattr(updates.urllib.request.OpenerDirector, "open",
                             lambda *a, **k: io.BytesIO(body))
         return updates.newer_version()
 
@@ -112,7 +114,28 @@ def test_update_check(monkeypatch):
     assert answer(f'{{"tag_name": "v{helloshard.__version__}"}}'.encode()) is None
     assert answer(b'{"tag_name": "v0.1.0"}') is None
     for bad in (b"", b"[]", b"not json", b'{"tag_name": 5}', b"null"):
-        assert answer(bad) is None
+        with pytest.raises(updates.CheckFailed):
+            answer(bad)
+
+
+def test_the_update_check_goes_through_helloshard_while_it_is_on():
+    """Where GitHub is blocked, only HelloShard's own proxy can reach it."""
+    with socket.create_server(("127.0.0.1", 0)) as server:
+        asked = []
+
+        def serve():
+            conn, _ = server.accept()
+            with conn:
+                asked.append(conn.recv(4096).split(b"\r\n")[0])
+                conn.sendall(b"HTTP/1.1 502 Bad Gateway\r\n\r\n")
+
+        thread = threading.Thread(target=serve, daemon=True)
+        thread.start()
+        with pytest.raises(updates.CheckFailed):
+            updates.newer_version("127.0.0.1:%d" % server.getsockname()[1], timeout=5)
+        thread.join(5)
+    assert asked == [b"CONNECT api.github.com:443 HTTP/1.1"] or asked == [
+        b"CONNECT api.github.com:443 HTTP/1.0"]
 
 
 def test_turn_on_at_login(tmp_path, monkeypatch):

@@ -44,7 +44,7 @@ def _is_ip(h):
 
 # Sent with every DoH request. Built from the package version, so a release
 # never ships an old version number here.
-_DOH_USER_AGENT = "Mozilla/5.0 HelloShard/" + __version__
+USER_AGENT = "Mozilla/5.0 HelloShard/" + __version__
 
 _dns_cache: "OrderedDict[object, tuple[str | tuple[str, ...], float]]" = OrderedDict()
 _dns_lock = threading.Lock()
@@ -746,7 +746,7 @@ def _doh_lookup(hostname, qtype_name, qtype_num, log_q, deadline=None,
                 server_host, f"{path}{query_sep}dns={b64}",
                 headers={
                     "Accept":     "application/dns-message",
-                    "User-Agent": _DOH_USER_AGENT,
+                    "User-Agent": USER_AGENT,
                 },
                 timeout=timeout,
                 tls_hostname=tls_hostname,
