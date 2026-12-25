@@ -563,6 +563,7 @@ def steps():
     w.lookup_action("test-site").activate(GLib.Variant("s", "news.example"))
     yield from until(lambda: dialogs() is not None)
     assert find_widget(dialogs(), ui.Adw.EntryRow).get_text() == "news.example"
+    yield 350                   # as above, for Adwaita 1.5
     dialogs().force_close()
     yield from until(lambda: dialogs() is None)
     w.lookup_action("skip-site").activate(GLib.Variant("s", "news.example"))
