@@ -161,3 +161,61 @@ def test_a_network_is_known_by_its_router(tmp_path, monkeypatch):
     vpn = "tun0 00000000 00000000 0001 0 0 50 00000000 0 0 0\n"
     (tmp_path / "route").write_text(ROUTES + vpn)
     assert networks.current() == "tun0"
+
+
+def test_busy_pages_do_not_search_the_whole_memory_each_time(tmp_path, monkeypatch):
+    memory = learned.Learned(tmp_path / "m.json", lambda: "home")
+    for i in range(20):
+        memory.worked(f"site{i}.org", shaping.RECORDS, 0)
+    searches = []
+    search = memory._search
+    monkeypatch.setattr(memory, "_search", lambda *a: searches.append(a) or search(*a))
+    for _ in range(50):             # known, and new ones of one family
+        memory.order("site3.org", 1)
+        memory.worked("site3.org", shaping.RECORDS, 0)
+        assert memory.order("www.new.org", 1)[0][0] == shaping.RECORDS
+    assert len(searches) <= 2
+
+
+def test_a_guess_follows_what_was_learned_since(tmp_path):
+    where = ["home"]
+    memory = learned.Learned(tmp_path / "m.json", lambda: where[0])
+    assert memory.order("a.new.org", 1)[0][0] == shaping.SPLIT_NAME
+    memory.worked("b.new.org", shaping.RECORDS, 0)
+    assert memory.order("a.new.org", 1)[0][0] == shaping.RECORDS
+    memory.worked("c.new.org", shaping.PIECES, 1)
+    assert memory.order("a.new.org", 1)[0] == (shaping.PIECES, 1)
+    # The sibling used last counts.
+    memory.worked("b.new.org", shaping.RECORDS, 0)
+    assert memory.order("a.new.org", 1)[0][0] == shaping.RECORDS
+    where[0] = "work"
+    assert memory.order("a.new.org", 1)[0][0] == shaping.SPLIT_NAME
+    where[0] = "home"
+    memory.forget_all()
+    assert memory.order("a.new.org", 1)[0][0] == shaping.SPLIT_NAME
+
+
+def test_the_network_is_not_read_for_every_connection(monkeypatch):
+    names = ["one", "two", "three"]
+    reads = []
+    monkeypatch.setattr(networks, "_read", lambda: reads.append(1) or names[len(reads) - 1])
+    clock = [100.0]
+    monkeypatch.setattr(networks.time, "monotonic", lambda: clock[0])
+    assert networks.current() == "one"
+    assert [networks.recent() for _ in range(5)] == ["one"] * 5
+    assert networks.current() == "two"          # the desktop said it changed
+    assert networks.recent() == "two"
+    clock[0] += 1.1
+    assert networks.recent() == "three" and len(reads) == 3
+
+
+def test_an_unknown_network_has_no_name_even_after_a_known_one(tmp_path):
+    where = [""]
+    memory = learned.Learned(tmp_path / "m.json", lambda: where[0])
+    assert memory._here() == ""
+    where[0] = "home"
+    home = memory._here()
+    where[0] = ""
+    assert memory._here() == "" and home
+    where[0] = "home"
+    assert memory._here() == home

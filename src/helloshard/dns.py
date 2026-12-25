@@ -264,7 +264,9 @@ class PrivateAddress(socket.gaierror):
     """A public name led to this computer or a device on its network."""
 
 
-_LOOPBACK = tuple(map(ipaddress.ip_network, ("127.0.0.0/8", "::1/128")))
+# This computer. Linux takes the unspecified addresses for itself as well.
+_LOOPBACK = tuple(map(ipaddress.ip_network, (
+    "127.0.0.0/8", "::1/128", "0.0.0.0/8", "::/128")))
 _PRIVATE = _LOOPBACK + tuple(map(ipaddress.ip_network, (
     "10.0.0.0/8", "172.16.0.0/12", "192.168.0.0/16", "169.254.0.0/16",
     "fc00::/7", "fe80::/10")))

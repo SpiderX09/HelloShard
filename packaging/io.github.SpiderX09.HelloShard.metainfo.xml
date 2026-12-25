@@ -93,6 +93,15 @@
     <control>touch</control>
   </supports>
   <releases>
+    <release version="2.24.2" date="2026-12-25" urgency="high">
+      <description>
+        <p>A security fix, and a faster Automatic.</p>
+        <ul>
+          <li>A malicious site could reach programs running on your computer through the address 0.0.0.0; it is now refused</li>
+          <li>Automatic is faster on pages that open many connections, and no longer slows down as it learns more sites</li>
+        </ul>
+      </description>
+    </release>
     <release version="2.24.1" date="2026-12-25">
       <description>
         <p>Fixes from reading the whole program again.</p>

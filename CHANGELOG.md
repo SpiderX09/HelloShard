@@ -6,6 +6,20 @@ for its history. The Linux application has been rebranded from SNIper to
 HelloShard; saved preferences and proxy recovery files retain their old paths
 to keep existing installations working.
 
+## 2.24.2 — 2026-12-25
+
+### Security
+
+- **Sites could reach your own computer.** HelloShard refuses a site name that
+  points to your computer, but missed `0.0.0.0` listed as a further address, and
+  its IPv6 form `::ffff:0.0.0.0`. A malicious page could use this to talk to
+  programs running on your computer.
+
+### Changed
+
+- **Automatic is faster on busy pages.** It searched every site it remembers on
+  each new connection, which held up the others and got slower over time.
+
 ## 2.24.1 — 2026-12-25
 
 ### Fixed

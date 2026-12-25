@@ -196,6 +196,19 @@ def test_a_public_name_cannot_lead_to_a_private_address(answers, ip):
     assert _targets("evil.example", private_ok=True) == (ip,)
 
 
+@pytest.mark.parametrize("secure", [True, False])
+def test_every_way_to_name_this_computer_is_refused(answers, secure):
+    # Linux takes the unspecified address for this computer. A site could list
+    # it behind its own and stop answering there, so that the next one is used.
+    answers["ips"] = ("203.0.113.1", "0.0.0.0", "0.0.0.1", "::", "::ffff:0.0.0.0")
+    assert _targets("evil.example", secure=secure) == ("203.0.113.1",)
+    answers["ips"] = ("::ffff:0.0.0.0",)
+    with pytest.raises(dns.PrivateAddress):
+        _targets("worse.example", secure=secure)
+    with pytest.raises(dns.PrivateAddress):
+        dns.ipv6_targets("worse.example", None, queue.Queue(), time.monotonic() + 5)
+
+
 def test_public_addresses_and_local_names_are_unaffected(answers):
     answers["ips"] = ("192.168.1.5", "8.8.8.8", "172.32.0.1")
     assert _targets("mixed.example") == ("8.8.8.8", "172.32.0.1")
