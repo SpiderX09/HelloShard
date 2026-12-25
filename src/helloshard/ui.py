@@ -20,7 +20,7 @@ from gi.repository import Adw, Gdk, Gio, GLib, GObject, Gtk, Pango  # noqa: E402
 
 from helloshard import APP_ID, REPOSITORY, __version__  # noqa: E402
 from helloshard import (  # noqa: E402
-    apps, autostart, diagnostics, finder, learned, shaping, skiplist, updates)
+    apps, autostart, diagnostics, finder, learned, shaping, signin, skiplist, updates)
 from helloshard import i18n  # noqa: E402
 from helloshard.i18n import _, ngettext  # noqa: E402
 from helloshard.dns import (  # noqa: E402
@@ -131,6 +131,9 @@ class Window(Adw.ApplicationWindow):
         self._after_stop = None
         self._close_prompt = None
         self._dns_blocked = False
+        self._needs_sign_in = False   # the desktop reports a sign-in page
+        self._signing_in = False
+        self._sign_in_notified = False
         self.new_version = None
         self._update_check_failed = False
         self.problems_seen = Counter()
@@ -146,6 +149,7 @@ class Window(Adw.ApplicationWindow):
         self._set_state(OFF)
 
         self._watch_system_proxy()
+        self._watch_sign_in()
         self._sleep_offset = self._suspended_seconds()
         monitor = Gio.NetworkMonitor.get_default()
         handler = monitor.connect("network-changed", self._network_changed)
@@ -174,6 +178,7 @@ class Window(Adw.ApplicationWindow):
         header = Adw.HeaderBar(title_widget=switcher)
         menu = Gio.Menu()
         menu.append(_("Keep Running in Background"), "win.hide")
+        menu.append(_("Sign In to Wi-Fi…"), "win.sign-in")
         menu.append(_("Keyboard Shortcuts"), "win.shortcuts")
         menu.append(_("About HelloShard"), "app.about")
         menu.append(_("Quit"), "app.quit")
@@ -213,6 +218,7 @@ class Window(Adw.ApplicationWindow):
         for name, handler in (("toggle", self._on_toggle), ("find", self._on_find),
                               ("find-what-works", self.find_what_works),
                               ("shortcuts", self._show_shortcuts),
+                              ("sign-in", self.sign_in),
                               ("hide", self._hide_in_background)):
             action = Gio.SimpleAction.new(name, None)
             action.connect("activate", lambda _a, _p, h=handler: h())
@@ -1260,7 +1266,8 @@ class Window(Adw.ApplicationWindow):
         self.row_address.set_subtitle(f"127.0.0.1:{port}")
         self.row_frag.set_subtitle(shaping.describe(method, frag))
         self.row_dns.set_subtitle(
-            _("System DNS") if not secure
+            _("Ordinary, until you are signed in") if self._signing_in
+            else _("System DNS") if not secure
             else _("Secure, {resolver}").format(
                 resolver=resolver_authority(url) or _("custom")) if url
             else _("Secure, ordinary DNS as backup") if fallback else _("Secure"))
@@ -1386,6 +1393,12 @@ class Window(Adw.ApplicationWindow):
                         "offline"), _("Try Again"), self.stop)
         elif self.state == ON and self._proxy_taken_over():
             banner = (_("GNOME proxy settings changed"), _("Use HelloShard"), self._restart)
+        elif self.state == ON and self._signing_in:
+            banner = (_("Secure DNS is off while you sign in to this network"),
+                      _("Turn On Now"), self.proxy.end_sign_in)
+        elif self._sign_in_blocked():
+            banner = (_("This network wants you to sign in"), _("Sign In…"),
+                      self.sign_in)
         elif (self.state == ON and self.running_with != self._session_settings()
               and not (self.doh_url and not self.settings["no_doh"]
                        and self._url_error())):
@@ -1448,6 +1461,84 @@ class Window(Adw.ApplicationWindow):
             self._dns_blocked = blocked
             self._refresh_banner()
 
+    # ── Signing in to a network ──────────────────────────────────────────────
+    @staticmethod
+    def _sign_in_reported():
+        return (Gio.NetworkMonitor.get_default().get_connectivity()
+                == Gio.NetworkConnectivity.PORTAL)
+
+    def _sign_in_blocked(self):
+        """Whether the network's sign-in page cannot open because of secure DNS."""
+        return (self.state == ON and self.running_with is not None
+                and self.running_with.secure and self._needs_sign_in
+                and not self._signing_in
+                and (self._dns_blocked or not self.proxy.signed_in))
+
+    def _watch_sign_in(self):
+        """Follow the desktop's word on the network, and the proxy's."""
+        needed, before = self._sign_in_reported(), self._needs_sign_in
+        self._needs_sign_in = needed
+        if needed and not before:
+            self.proxy.forget_sign_in()
+        elif before and not needed:
+            self.proxy.end_sign_in(signin.ONLINE)
+        active = self.proxy.signing_in
+        if (needed, active) != (before, self._signing_in):
+            self._signing_in = active
+            self._refresh_settings_ui()
+        self._notify_sign_in()
+
+    def _notify_sign_in(self):
+        """GNOME's own notice opens the page in the browser, where it fails. So
+        say what to do, unless the window already shows it."""
+        blocked = self._sign_in_blocked()
+        if blocked == self._sign_in_notified:
+            return
+        self._sign_in_notified = blocked
+        app = self.get_application()
+        if not blocked:
+            app.withdraw_notification("sign-in")
+        elif not self.is_active():
+            note = Gio.Notification.new(_("This network wants you to sign in"))
+            note.set_body(_("Its sign-in page cannot open over secure DNS. "
+                            "Open it from HelloShard."))
+            note.set_default_action("app.sign-in")
+            note.add_button(_("Sign In…"), "app.sign-in")
+            app.send_notification("sign-in", note)
+
+    def sign_in(self):
+        if self.get_visible_dialog() is not None:
+            return
+        session = self.running_with
+        if self.state != ON or not session.secure or self._signing_in:
+            self._open_sign_in_page()       # nothing stands in its way
+            return
+        dialog = Adw.AlertDialog(
+            heading=_("Turn off secure DNS to sign in?"),
+            body=_("The sign-in page of a Wi-Fi network usually cannot open over "
+                   "secure DNS. Until you are online, the network can see which "
+                   "sites your apps look up. Secure DNS then turns back on by "
+                   "itself, after ten minutes at the latest."))
+        dialog.add_response("cancel", _("_Cancel"))
+        dialog.add_response("open", _("_Open Sign-In Page"))
+        dialog.set_response_appearance("open", Adw.ResponseAppearance.SUGGESTED)
+        dialog.set_default_response("open")
+        dialog.set_close_response("cancel")
+
+        def answered(_dialog, response):
+            if response != "open":
+                return
+            if self.state == ON and self.running_with == session:
+                self.proxy.begin_sign_in(session.url or None, self._needs_sign_in)
+                self._watch_sign_in()
+            self._open_sign_in_page()
+
+        dialog.connect("response", answered)
+        dialog.present(self)
+
+    def _open_sign_in_page(self):
+        Gtk.UriLauncher.new(signin.PAGE).launch(self, None, None)
+
     def _watch_system_proxy(self):
         self._system_proxy = _system_proxy_settings()
         for settings in self._system_proxy or ():
@@ -1472,6 +1563,7 @@ class Window(Adw.ApplicationWindow):
         clear_caches()
         self.proxy.network_changed()
         self._watch_dns()
+        self._watch_sign_in()
 
     def _tick(self):
         try:
@@ -1489,6 +1581,7 @@ class Window(Adw.ApplicationWindow):
             self._drain_log()
             self._update_stats()
             self._watch_dns()
+            self._watch_sign_in()
         except Exception as exc:
             print(f"helloshard: {exc!r}")
         return GLib.SOURCE_CONTINUE
@@ -1644,7 +1737,7 @@ class Window(Adw.ApplicationWindow):
             settings, bool(session.url), self.state == ON,
             total, self.problems_seen, toolkit,
             len(learned.shared()), matches=matches, pending=session != current,
-            active=active)
+            active=active, signing_in=self._signing_in)
 
     def _copy_diagnostics(self, *_args):
         self._drain_log()
@@ -1718,7 +1811,8 @@ class HelloShardApp(Adw.Application):
 
         for name, handler, keys in (("quit", self._on_quit, ["<Control>q"]),
                                     ("about", self._on_about, []),
-                                    ("start-proxy", self._on_start_proxy, [])):
+                                    ("start-proxy", self._on_start_proxy, []),
+                                    ("sign-in", self._on_sign_in, [])):
             action = Gio.SimpleAction.new(name, None)
             action.connect("activate", handler)
             self.add_action(action)
@@ -1809,6 +1903,12 @@ class HelloShardApp(Adw.Application):
         if self.window is not None and self.window.state == OFF:
             self.window.start()
 
+    def _on_sign_in(self, *_args):
+        """The notification about a network's sign-in page was clicked."""
+        if self.window is not None:
+            self.window.present()
+            self.window.sign_in()
+
     @staticmethod
     def _wait_for_lock(seconds=3):
         # The login recovery task may hold the lock for a moment.
@@ -1855,6 +1955,7 @@ class HelloShardApp(Adw.Application):
         if self.window is not None:
             self.window._save_settings(quiet=True)
         self._stop_now()
+        self.withdraw_notification("sign-in")
         self.quit()
 
     def _on_about(self, *_args):

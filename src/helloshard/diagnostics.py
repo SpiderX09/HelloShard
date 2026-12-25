@@ -79,7 +79,7 @@ def _package():
 
 
 def report(settings, custom_resolver, running, total, problems, toolkit, remembered=0,
-           *, matches=None, pending=False, active=0):
+           *, matches=None, pending=False, active=0, signing_in=False):
     """`problems` maps each kind to its count. `remembered` is how many sites
     Automatic keeps a method for: the count only, never the sites."""
     def onoff(value):
@@ -106,7 +106,8 @@ def report(settings, custom_resolver, running, total, problems, toolkit, remembe
         f"Method: {shaping.METHODS[method][0]}, piece size {settings['fragment']}",
         f"Remembered sites: {remembered}",
         f"Default port: {'yes' if settings['port'] == 8881 else 'no'}",
-        f"Secure DNS: {onoff(not settings['no_doh'])}",
+        f"Secure DNS: {onoff(not settings['no_doh'])}"
+        + (" (signing in to a network)" if signing_in else ""),
         f"Ordinary DNS as backup: {onoff(settings['dns_fallback'])}",
         f"Custom resolver: {'yes' if custom_resolver else 'no'}",
         "Problems: " + (", ".join(f"{kind} ×{count}" for kind, count

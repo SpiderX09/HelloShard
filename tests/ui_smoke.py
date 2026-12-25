@@ -37,6 +37,7 @@ with open(os.path.join(_APPS, "smoke-chat.desktop"), "w") as _entry:
                  f"Exec={_HOME}/smoke-chat %U\nIcon=dialog-information\n")
 
 from helloshard import dns  # noqa: E402
+import helloshard.server as server_module  # noqa: E402
 import helloshard.ui as ui  # noqa: E402
 from helloshard.i18n import _  # noqa: E402
 from gi.repository import GLib  # noqa: E402
@@ -189,6 +190,49 @@ def steps():
     w._tick()
     assert dns.secure_dns_failures() == 0
     assert w.proxy.started_at == session and mode() == "'manual'"
+
+    # A network with a sign-in page: offer ordinary DNS, never switch unasked.
+    opened, notes = [], []
+    w._open_sign_in_page = lambda: opened.append(True)
+    w.is_active = lambda: False
+    send, withdraw = app.send_notification, app.withdraw_notification
+    app.send_notification = lambda name, note: notes.append(name)
+    app.withdraw_notification = lambda name: notes.append(f"-{name}")
+    online = threading.Event()
+    ui.signin.CHECK_EVERY, real_check = 0.1, ui.signin.CHECK_EVERY
+    server_module.secure_dns_works = lambda url=None: online.is_set()
+    w._sign_in_reported = lambda: True
+    yield from until(lambda: banner(w) == _("This network wants you to sign in"))
+    assert notes == ["sign-in"] and not w.proxy.signing_in
+    for answer in ("cancel", "open"):
+        app.lookup_action("sign-in").activate(None)
+        yield from until(lambda: dialogs() is not None)
+        yield 350
+        prompt = dialogs()
+        prompt.set_close_response(answer)
+        prompt.close()
+        yield from until(lambda: dialogs() is None)
+        assert w.proxy.signing_in == bool(opened) == (answer == "open")
+    assert banner(w) == _("Secure DNS is off while you sign in to this network")
+    assert w.row_dns.get_subtitle() == _("Ordinary, until you are signed in")
+    assert "signing in to a network" in w._diagnostic_report()
+    assert notes == ["sign-in", "-sign-in"]
+    w._banner_action()
+    assert not w.proxy.signing_in
+    yield from until(lambda: banner(w) == _("This network wants you to sign in"))
+    w.proxy.begin_sign_in(expected=True)
+    yield from until(lambda: w._signing_in)
+    online.set()                        # secure DNS answers: signed in
+    yield from until(lambda: not w._signing_in)
+    yield 300                           # the desktop has not noticed yet
+    assert banner(w) != _("This network wants you to sign in")
+    w._sign_in_reported = lambda: False
+    yield from until(lambda: not w._needs_sign_in)
+    assert w.row_dns.get_subtitle() == _("Secure")
+    assert w.proxy.started_at == session and mode() == "'manual'"
+    ui.signin.CHECK_EVERY = real_check
+    app.send_notification, app.withdraw_notification = send, withdraw
+    del w._sign_in_reported, w._open_sign_in_page, w.is_active
 
     # HTTPS can be changed independently of the HTTP proxy.
     yield from until(lambda: not w._proxy_taken_over())

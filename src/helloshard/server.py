@@ -11,13 +11,14 @@ from helloshard.activity import ActivityBuffer
 from helloshard.config import MAX_CONNECTIONS
 from helloshard.proxy import handle_client
 from helloshard.doh import close_idle
-from helloshard.dns import clear_caches, is_stranded, validate_custom_doh_url
+from helloshard.dns import (
+    clear_caches, is_stranded, secure_dns_works, validate_custom_doh_url)
 from helloshard.shaping import describe
 from helloshard.linuxproxy import (
     UnrecordableProxyValue, proxy_enable, proxy_restore, proxy_update_skip,
     recover_orphaned_proxy,
 )
-from helloshard import learned, skiplist
+from helloshard import learned, networks, signin, skiplist
 
 _TRANSIENT_ERRNO = frozenset(
     getattr(errno, name) for name in (
@@ -130,6 +131,8 @@ class ProxyServer:
         self.started_at = None       # time.monotonic() of the last Start
         self.skip     = skiplist.everything((), True)
         self._conns   = _Connections()
+        self._sign_in = None         # the current or last signin.SignIn
+        self._sign_in_network = ""
         # Serializes every change to the system proxy made on behalf of this
         # server across the UI and accept threads.
         # Lock order: _lock before _sys_lock, never the other way round.
@@ -276,11 +279,65 @@ class ProxyServer:
     def network_changed(self):
         """Let go of connections made through a network that is gone, so apps
         open new ones now instead of waiting for replies that cannot come."""
+        network = networks.current()        # "" while it cannot be told
+        if self.signing_in and network:
+            if self._sign_in_network and network != self._sign_in_network:
+                self.end_sign_in()
+            self._sign_in_network = network
+        elif network and network != self._sign_in_network:
+            self._sign_in = None                # it says nothing about this one
         learned.shared().forget_failures()
         ended = self._conns.close_stranded()
         if ended:
             self.log_q.put(("INFO", "The network changed; ended connections "
                                     f"from the previous one: {ended}"))
+
+    @property
+    def signing_in(self):
+        """True while names are looked up with the network's own DNS."""
+        sign_in = self._sign_in
+        return sign_in is not None and sign_in.active
+
+    @property
+    def signed_in(self):
+        """True once secure DNS came back during a sign-in on this network. The
+        desktop can take minutes to notice the same."""
+        sign_in = self._sign_in
+        return sign_in is not None and sign_in.outcome == signin.ONLINE
+
+    def begin_sign_in(self, doh_url=None, expected=True):
+        """Use the network's own DNS until secure DNS works, for a sign-in page.
+        See signin.py."""
+        with self._lock:
+            if self._thread is None or self.signing_in:
+                return
+            self._sign_in_network = networks.current()
+            self._sign_in = signin.SignIn(lambda: secure_dns_works(doh_url),
+                                          self._sign_in_over, expected)
+            self.log_q.put(("INFO", "Signing in to this network: using its own DNS "
+                                    "until secure DNS works"))
+            self._sign_in.start()
+
+    def end_sign_in(self, outcome=signin.ENDED):
+        sign_in = self._sign_in
+        if sign_in is not None:
+            sign_in.end(outcome)
+
+    def forget_sign_in(self):
+        """The network has newly asked for a sign-in: an earlier one is over."""
+        if not self.signing_in:
+            self._sign_in = None
+
+    def _sign_in_over(self, outcome):
+        # Nothing learned about the network before the sign-in holds after it.
+        clear_caches()
+        learned.shared().forget_failures()
+        if outcome == signin.STOPPED:
+            return
+        reason = {signin.ONLINE: "You are online",
+                  signin.TIMED_OUT: "The sign-in took too long"}.get(outcome)
+        self.log_q.put(("INFO", f"{reason}. Secure DNS is back on." if reason
+                        else "Secure DNS is back on."))
 
     def skips(self, host):
         return skiplist.matches(host, self.skip)
@@ -303,6 +360,7 @@ class ProxyServer:
                 self._sock = None
             conns = self._conns
 
+        self.end_sign_in(signin.STOPPED)
         if thread is not None and thread is not threading.current_thread():
             thread.join(timeout=3)
         conns.close_all()
@@ -342,7 +400,8 @@ class ProxyServer:
                 handle_client(client, use_doh, frag, self.log_q,
                               listen_port=self.port, doh_url=doh_url,
                               fallback=fallback, shape=method,
-                              track=track, skip=self.skips)
+                              track=track, skip=self.skips,
+                              network_dns=lambda: self.signing_in)
             finally:
                 conns.discard(*mine)
                 conns.finished()
@@ -436,6 +495,7 @@ class ProxyServer:
                         f"{_PROXY_LABEL} restored after the unexpected stop."))
                 elif result == "kept":
                     self.log_q.put(("INFO", _MSG_KEPT))
+                self.end_sign_in(signin.STOPPED)
                 self._unexpected_stop.set()
         except Exception:
             pass

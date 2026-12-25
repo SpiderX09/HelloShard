@@ -128,7 +128,7 @@ The list is kept in `~/.config/sniper/skip-sites.json`, up to 200 entries.
 
 ### How names are looked up
 
-With secure DNS on, HelloShard tries its built-in DNS-over-HTTPS servers in turn. If all of them fail, the site does not load. It uses ordinary DNS, which your network can read and alter, only if you turn on **Allow ordinary DNS as a backup**.
+With secure DNS on, HelloShard tries its built-in DNS-over-HTTPS servers in turn. If all of them fail, the site does not load. It uses ordinary DNS, which your network can read and alter, only if you turn on **Allow ordinary DNS as a backup**, or while you [sign in to a Wi-Fi network](#signing-in-to-a-wi-fi-network).
 
 HelloShard caches DNS answers and shares simultaneous lookups for the same name. When several new names need resolving, it can reuse up to four encrypted connections to the same resolver and profile, each for up to 45 seconds from connection setup. This saves repeated handshakes. The resolver can associate queries sent over one connection. Turning the proxy off closes the idle connections.
 
@@ -146,12 +146,22 @@ A **custom resolver** is used on its own. If it fails, the lookup fails rather t
 
 Names that only your computer or network knows use your system's DNS instead: anything in `/etc/hosts`, single-word names, and endings such as `.local` and `.lan`.
 
+### Signing in to a Wi-Fi network
+
+Hotels, cafés and trains often show a sign-in page before they let you online. Until you have signed in, such a network usually blocks secure DNS, and only its own DNS may know where the page is. So with secure DNS on, the page cannot open through HelloShard.
+
+When your desktop notices such a network, HelloShard says so in its window, or with a notification. Choose **Sign In…**, then **Open Sign-In Page**. HelloShard then uses the network's own DNS and opens the page in your browser.
+
+**DNS privacy.** During the sign-in, the network can read and alter every lookup that goes through HelloShard, not only the one for its page. HelloShard never starts this without asking, because a network could claim to need a sign-in just to see your lookups. It tries secure DNS every few seconds and turns it back on once it works, once your desktop reports that you are online, when you join another network, or after ten minutes. **Turn On Now** does so at once. Nothing else changes: connections still go through HelloShard, and your DNS settings stay as they are.
+
+If nothing is offered, your desktop may not check for sign-in pages. Choose **Sign In to Wi-Fi…** in the main menu instead. The page it opens is `http://neverssl.com`, a site made for this, which the network replaces with its own. HelloShard itself never contacts that site. To notice that secure DNS works again, it looks up `example.com`.
+
 ## Privacy
 
 - **Local access.** HelloShard listens on `127.0.0.1`. Other programs on the same computer can use this port while the proxy is on, including programs running under other accounts. The proxy does not authenticate individual users.
 - **Activity.** The app keeps recent entries in memory. They can include site names, IP addresses, ports and times. Since 2.16, HTTP request paths and queries and custom resolver paths and queries are omitted from Activity. This also applies to detailed entries and text copied from the list. Review copied text before sharing. Earlier copies may still be in clipboard history.
 - **Saved data.** Settings include the full custom resolver URL, which may identify your account. The skip list and remembered methods can contain site names. These files use account permissions and store plain text. Keep backups and screenshots of Settings private. Use **Forget** under **Remembered sites** to clear learned methods.
-- **DNS.** The resolver sees the names it looks up. See [Find what works](#find-what-works) for the separate system DNS comparison.
+- **DNS.** The resolver sees the names it looks up. See [Find what works](#find-what-works) for the separate system DNS comparison. [Signing in to a Wi-Fi network](#signing-in-to-a-wi-fi-network) uses the network’s own DNS, after you agree.
 - **Updates.** The optional version check contacts GitHub over HTTPS. GitHub receives the connection IP address and a HelloShard user agent. The request excludes your Activity and settings. APT checks for packages separately.
 
 ## Limits
@@ -178,6 +188,8 @@ sudo apt -o Acquire::https::Proxy=http://127.0.0.1:8881 install --only-upgrade h
 ```
 
 **"Secure DNS cannot be reached."** Check that you are online. Check the resolver address and try again later. The resolver may be unavailable or the network may be interfering. Try a custom resolver, or allow ordinary DNS as a backup if you accept that your network can read and alter lookups.
+
+**A hotel or café sign-in page does not open.** Choose **Sign In to Wi-Fi…** in the main menu. See [Signing in to a Wi-Fi network](#signing-in-to-a-wi-fi-network).
 
 **Reporting a problem.** Choose **Settings → Troubleshooting → Copy diagnostics**. While connected, the report describes the running configuration, flags changes waiting for a restart, and checks whether both GNOME HTTP and HTTPS settings point to HelloShard. It includes connection totals and counts of problems seen since launch. It omits site names, proxy addresses and resolver URLs. Activity lines can contain private information. Review them before sharing.
 
@@ -249,6 +261,7 @@ Its settings are in `~/.var/app/io.github.SpiderX09.HelloShard/config/sniper/`, 
 | `src/helloshard/shaping.py` | The ways to split a ClientHello |
 | `src/helloshard/finder.py` | Find what works: testing each method against a site |
 | `src/helloshard/dns.py` | Name lookups and caching |
+| `src/helloshard/signin.py` | Ordinary DNS while you sign in to a Wi-Fi network |
 | `src/helloshard/doh.py` | Secure DNS transport and connection reuse |
 | `src/helloshard/autostart.py`, `updates.py`, `diagnostics.py` | Turn on at login, update check, bug report details |
 | `packaging/shell-extension/`, `src/helloshard/shellext.py` | The Quick Settings toggle, and its text for translation |
@@ -303,7 +316,7 @@ When you change interface text in the code, run `python3 packaging/translations.
 ## Making a release
 
 1. Set the new version in `src/helloshard/__init__.py`, `packaging/debian/control`, the README's install steps, `CHANGELOG.md` and the releases in `packaging/io.github.SpiderX09.HelloShard.metainfo.xml`.
-2. Once the change is on `main` and its tests pass, push a tag: `git tag v2.22.1 && git push origin v2.22.1`.
+2. Once the change is on `main` and its tests pass, push a tag: `git tag v2.23.0 && git push origin v2.23.0`.
 
 GitHub then tests it, builds the package and the Flatpak, publishes the release and updates the apt repository. The repository lives in a release named `apt`, a prerelease that is never marked latest, because networks that block GitHub Pages usually still allow GitHub release downloads. A copy also goes to GitHub Pages for 2.2.0, which pointed there. The repository is signed with the key in the `APT_SIGNING_KEY` secret. Its public half is `packaging/apt/helloshard-archive-keyring.asc`, which the package installs, and the release fails if the two do not match.
 

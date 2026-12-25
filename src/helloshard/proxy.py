@@ -696,8 +696,12 @@ def _refuse_loop(client, log_q):
 
 def handle_client(client, use_doh, frag, log_q, listen_port=None, doh_url=None, fallback=False,
                   shape=PIECES,
-                  track=None, memory=None, skip=None):
-    """Serve one client connection and refuse loops back to our own port."""
+                  track=None, memory=None, skip=None, network_dns=None):
+    """Serve one client connection and refuse loops back to our own port.
+
+    `network_dns()` says whether to use the network's own DNS for now. It is
+    asked once the request is here, as browsers open connections in advance.
+    """
     try:
         # Pass small messages on at once. Otherwise the kernel can hold one back
         # for about 40 ms, until the browser acknowledges the one before it.
@@ -730,6 +734,8 @@ def handle_client(client, use_doh, frag, log_q, listen_port=None, doh_url=None, 
                     pass
                 return
         client.settimeout(None)
+        if network_dns is not None and network_dns():
+            use_doh = False
         hb, _, body = raw.partition(b"\r\n\r\n")
         lines = hb.split(b"\r\n")
         parts = lines[0].decode(errors="replace").split(" ", 2)

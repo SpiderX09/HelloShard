@@ -17,7 +17,7 @@ Only the [latest release](https://github.com/SpiderX09/HelloShard/releases/lates
 For example:
 
 - another computer being able to use the proxy, which should only listen on `127.0.0.1`
-- lookups leaving secure DNS while **Allow ordinary DNS as a backup** is off
+- lookups leaving secure DNS while **Allow ordinary DNS as a backup** is off, other than those the guide [describes](docs/guide.md#how-names-are-looked-up)
 - proxy settings left changed after HelloShard stops, or restored to the wrong values
 - site names, resolver URLs or other private details in **Copy diagnostics**
 - a way to get a package past the signature of the apt repository

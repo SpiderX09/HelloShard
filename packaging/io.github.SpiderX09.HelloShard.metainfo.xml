@@ -93,6 +93,16 @@
     <control>touch</control>
   </supports>
   <releases>
+    <release version="2.23.0" date="2026-12-25">
+      <description>
+        <p>Wi-Fi sign-in pages open while the proxy is on.</p>
+        <ul>
+          <li>HelloShard notices hotel and café networks that ask you to sign in, and offers to open their page</li>
+          <li>Only after you agree, it uses the network's own DNS until secure DNS works again, for ten minutes at most</li>
+          <li>Sign In to Wi-Fi in the main menu does the same where the desktop does not report such networks</li>
+        </ul>
+      </description>
+    </release>
     <release version="2.22.1" date="2026-12-24">
       <description>
         <p>More trustworthy results, and a faster start on new sites.</p>
