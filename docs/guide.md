@@ -161,7 +161,7 @@ If nothing is offered, your desktop may not check for sign-in pages. Choose **Si
 - **Local access.** HelloShard listens on `127.0.0.1`. Other programs on the same computer can use this port while the proxy is on, including programs running under other accounts. The proxy does not authenticate individual users.
 - **Activity.** The app keeps recent entries in memory. They can include site names, IP addresses, ports and times. Since 2.16, HTTP request paths and queries and custom resolver paths and queries are omitted from Activity. This also applies to detailed entries and text copied from the list. Review copied text before sharing. Earlier copies may still be in clipboard history.
 - **Saved data.** Settings include the full custom resolver URL, which may identify your account. The skip list and remembered methods can contain site names. These files use account permissions and store plain text. Keep backups and screenshots of Settings private. Use **Forget** under **Remembered sites** to clear learned methods.
-- **DNS.** The resolver sees the names it looks up. See [Find what works](#find-what-works) for the separate system DNS comparison.
+- **DNS.** The resolver sees the names it looks up. See [Find what works](#find-what-works) for the separate system DNS comparison. [Signing in to a Wi-Fi network](#signing-in-to-a-wi-fi-network) uses the network’s own DNS, after you agree.
 - **Updates.** The optional version check contacts GitHub over HTTPS. GitHub receives the connection IP address and a HelloShard user agent. The request excludes your Activity and settings. APT checks for packages separately.
 
 ## Limits
@@ -316,7 +316,7 @@ When you change interface text in the code, run `python3 packaging/translations.
 ## Making a release
 
 1. Set the new version in `src/helloshard/__init__.py`, `packaging/debian/control`, the README's install steps, `CHANGELOG.md` and the releases in `packaging/io.github.SpiderX09.HelloShard.metainfo.xml`.
-2. Once the change is on `main` and its tests pass, push a tag: `git tag v2.22.1 && git push origin v2.22.1`.
+2. Once the change is on `main` and its tests pass, push a tag: `git tag v2.23.0 && git push origin v2.23.0`.
 
 GitHub then tests it, builds the package and the Flatpak, publishes the release and updates the apt repository. The repository lives in a release named `apt`, a prerelease that is never marked latest, because networks that block GitHub Pages usually still allow GitHub release downloads. A copy also goes to GitHub Pages for 2.2.0, which pointed there. The repository is signed with the key in the `APT_SIGNING_KEY` secret. Its public half is `packaging/apt/helloshard-archive-keyring.asc`, which the package installs, and the release fails if the two do not match.
 
