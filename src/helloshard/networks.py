@@ -3,16 +3,32 @@ from __future__ import annotations
 
 import socket
 import struct
+import time
 from pathlib import Path
 
 _PROC = Path("/proc/net")
 _NO_ADDRESS = "00:00:00:00:00:00"
+_RECENT = 1.0           # seconds an answer may serve every new connection
+_last = ("", float("-inf"))
 
 
 def current():
     """Something that stays the same on one network and differs on another: the
     router's hardware address, or the interface where there is none, as with
     mobile data and VPNs. "" when it cannot be told."""
+    global _last
+    name = _read()
+    _last = (name, time.monotonic())
+    return name
+
+
+def recent():
+    """current(), without reading the system's tables for every connection."""
+    name, read_at = _last
+    return name if time.monotonic() - read_at < _RECENT else current()
+
+
+def _read():
     try:
         routes = [line.split() for line in
                   (_PROC / "route").read_text(encoding="ascii").splitlines()[1:]]

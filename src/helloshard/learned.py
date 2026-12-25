@@ -31,6 +31,7 @@ ORDER = (SPLIT_NAME, RECORDS, PIECES, RECORDS_PIECES)
 MAX_SITES = 1000
 KEEP_SECONDS = 30 * 86400    # an entry not used for this long is dropped
 _REFRESH_SECONDS = 86400     # write down that an entry is in use this often
+_GUESS_SECONDS = 3600        # look again for old entries this often
 REJECTED_SECONDS = 600       # how long a method whose connections broke is tried last
 FAILURE_SECONDS = 60         # how long a site that nothing got through to is hurried
 _VERSION = 2
@@ -63,6 +64,9 @@ class Learned:
         self._failures = {}             # host: when nothing got through; never saved
         self._rejected = {}             # (host, method, size): when; never saved
         self._listeners = []
+        self._named = ("", "")          # the last network, and its name in the file
+        self._guesses = {}              # (network, family): what _search found
+        self._guessed_at = 0.0
         self._load()
 
     def _load(self):
@@ -98,7 +102,10 @@ class Learned:
         name = self._network()
         if not name:
             return ""
-        return hmac.new(self._salt.encode(), name.encode(), hashlib.sha256).hexdigest()[:16]
+        if name != self._named[0]:
+            self._named = (name, hmac.new(self._salt.encode(), name.encode(),
+                                          hashlib.sha256).hexdigest()[:16])
+        return self._named[1]
 
     def _find(self, host):
         """The key and entry that apply to `host` here. Called with the lock."""
@@ -110,8 +117,19 @@ class Learned:
 
     def _guess(self, host):
         """(method, size) to start with at a site not seen before. Called
-        with the lock."""
-        here, family = self._here(), _family(host)
+        with the lock, for every connection to a site that has no entry, so
+        the answer is kept until an entry changes."""
+        now = time.monotonic()
+        if now - self._guessed_at > _GUESS_SECONDS or len(self._guesses) >= MAX_SITES:
+            self._guesses.clear()
+            self._guessed_at = now
+        key = (self._here(), _family(host))
+        if key not in self._guesses:
+            self._guesses[key] = self._search(*key, host)
+        return self._guesses[key]
+
+    def _search(self, here, family, host):
+        """What the other sites suggest for `host`. Goes through all of them."""
         oldest = time.time() - KEEP_SECONDS
         votes = {}                      # (method, size): the sites it works for
         sibling = None
@@ -205,14 +223,17 @@ class Learned:
             self._failures.pop(host, None)
             self._rejected.pop(self._attempt(host, method, frag), None)
             key, known = self._find(host)
-            guess = self._guess(host)
-            if known is None and entry == guess:
+            if known is None and entry == self._guess(host):
                 return False            # it is tried first without a record
             changed = known is None or known[:2] != entry
             here = (self._here(), host)
             if not changed and key == here and now - known[2] < _REFRESH_SECONDS:
-                self._sites.move_to_end(key)
+                if next(reversed(self._sites)) != key:
+                    self._sites.move_to_end(key)
+                    self._guesses.pop((here[0], _family(host)), None)
                 return False
+            guess = self._search(here[0], _family(host), host)
+            self._guesses.clear()
             self._sites.pop((_ANY, host), None)
             self._sites.pop(here, None)
             if method != ORDER[0] or guess != entry:
@@ -246,6 +267,7 @@ class Learned:
     def forget_all(self):
         with self._lock:
             self._sites.clear()
+            self._guesses.clear()
             self._failures.clear()
             self._rejected.clear()
             try:
@@ -273,5 +295,5 @@ def shared():
     global _shared
     with _shared_lock:
         if _shared is None:
-            _shared = Learned(_default_path(), networks.current)
+            _shared = Learned(_default_path(), networks.recent)
         return _shared
