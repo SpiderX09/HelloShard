@@ -60,10 +60,12 @@ def _enable_keepalive(sock):
 
 _CONNECT_DELAY = 0.25
 _MAX_PENDING_CONNECTS = 3
+_ENCRYPTED_ALERT = 19       # level, description, record type and a 16-byte tag
+_CUT_SOON = 3.0             # a site that hangs up later was only left unused
 _lookup_slots = threading.BoundedSemaphore(8)
 
 
-def _start_ipv6(host, url, log_q, deadline):
+def _start_ipv6(host, url, log_q, deadline, private_ok):
     # Never hold up a successful TCP handshake while waiting for secure DNS.
     if not _lookup_slots.acquire(False):
         return None
@@ -71,7 +73,7 @@ def _start_ipv6(host, url, log_q, deadline):
 
     def lookup():
         try:
-            result.set_result(dns.ipv6_targets(host, url, log_q, deadline))
+            result.set_result(dns.ipv6_targets(host, url, log_q, deadline, private_ok))
         except Exception as exc:
             result.set_exception(exc)
         finally:
@@ -85,13 +87,15 @@ def _start_ipv6(host, url, log_q, deadline):
     return result
 
 
-def connect_remote(host, port, use_doh, log_q, doh_url=None, fallback=False, timeout=None):
+def connect_remote(host, port, use_doh, log_q, doh_url=None, fallback=False, timeout=None,
+                   private_ok=False):
     """Stagger TCP attempts within one deadline. Only the winner carries data."""
-    ips, need_v6 = dns.connection_targets(host, use_doh, log_q, doh_url, fallback)
+    ips, need_v6 = dns.connection_targets(host, use_doh, log_q, doh_url, fallback,
+                                          private_ok)
     deadline = time.monotonic() + (CONNECT_TIMEOUT if timeout is None else timeout)
     if not ips and need_v6:
         # No IPv4 route. IPv6 is required even if all optional workers are busy.
-        ips = dns.ipv6_targets(host, doh_url, log_q, deadline)
+        ips = dns.ipv6_targets(host, doh_url, log_q, deadline, private_ok)
         need_v6 = False
     v4 = [ip for ip in ips if ":" not in ip]
     v6 = [ip for ip in ips if ":" in ip]
@@ -108,9 +112,9 @@ def connect_remote(host, port, use_doh, log_q, doh_url=None, fallback=False, tim
             if need_v6 and next_try is not None and now >= next_try:
                 if dns.ipv6_available():
                     if active or pending:
-                        lookup = _start_ipv6(host, doh_url, log_q, deadline)
+                        lookup = _start_ipv6(host, doh_url, log_q, deadline, private_ok)
                     else:
-                        pending.extend(dns.ipv6_targets(host, doh_url, log_q, deadline))
+                        pending.extend(dns.ipv6_targets(host, doh_url, log_q, deadline, private_ok))
                         if time.monotonic() >= deadline:
                             break
                 need_v6 = False
@@ -177,12 +181,30 @@ def connect_remote(host, port, use_doh, log_q, doh_url=None, fallback=False, tim
 
 def _log_failure(log_q, host, port, error):
     # A name the DNS service blocks, such as an ad server, is no problem.
-    level = "INFO" if isinstance(error, dns.BlockedByDNS) else "ERROR"
+    level = ("INFO" if isinstance(error, dns.BlockedByDNS) else
+             "WARNING" if isinstance(error, dns.PrivateAddress) else "ERROR")
     log_q.put((level, f"Could not connect to {host}:{port} -> {error}"))
 
 
 def is_client_hello(d):
     return len(d) > 5 and d[0] == 0x16 and d[1] == 0x03 and d[5] == 0x01
+
+
+def _refuses(data):
+    """Whether the browser broke off the TLS handshake, as it does over a
+    certificate it does not trust, from its first bytes after the ClientHello.
+    None while there are too few of them to tell.
+
+    In TLS 1.3 this message is encrypted, but its size gives it away: nothing
+    else a browser says at this point is that short.
+    """
+    if data[:1] == b"\x14":             # ChangeCipherSpec, sent for old middleboxes
+        data = data[6:]
+    if len(data) < 7:
+        return None
+    size = int.from_bytes(data[3:5], "big")
+    return (data[0] == 0x15 and (size != 2 or data[5] == 2)
+            or data[0] == 0x17 and size == _ENCRYPTED_ALERT)
 
 
 def _readable(sock, timeout):
@@ -199,7 +221,7 @@ def _shutdown(sock, how=socket.SHUT_RDWR):
 
 
 def relay(client, remote, first=None, limit=None, records=None, cut_off=None,
-          answered=None):
+          answered=None, broke=lambda: None):
     """Copy bytes both ways until both sides finish, or either side breaks.
 
     The remote is read from the start, because some protocols (SSH, SMTP)
@@ -211,7 +233,11 @@ def relay(client, remote, first=None, limit=None, records=None, cut_off=None,
     client has already left says nothing about the site.
     `answered()` is called once when the remote replies to something the
     client sent here, after the opening bytes.
+    `broke()` is called once instead when no secure connection comes about:
+    the client refuses the certificate, or the remote hangs up right away.
     """
+    began = time.monotonic()
+    refused = threading.Event()
     client_left = threading.Event()
     client_spoke = threading.Event()
     upload_done = threading.Event()
@@ -227,10 +253,16 @@ def relay(client, remote, first=None, limit=None, records=None, cut_off=None,
         upload = src is client
         told = records is None
         heard = upload or answered is None
+        opening = b"" if upload and answered is not None else None
 
         def broken_off():
-            if not told and records.partial and not client_left.is_set():
+            if client_left.is_set():
+                return
+            if not told and records.partial:
                 cut_off()
+            if (not heard and not refused.is_set()
+                    and time.monotonic() - began < _CUT_SOON):
+                broke()
 
         try:
             if start is not None:
@@ -240,6 +272,9 @@ def relay(client, remote, first=None, limit=None, records=None, cut_off=None,
                 if not told and records.partial and not _readable(src, STALL_WAIT):
                     told = True
                     cut_off()
+                    if not heard and not refused.is_set():
+                        heard = True
+                        broke()
                 try:
                     chunk = src.recv(BUFFER)
                 except OSError as exc:
@@ -259,9 +294,17 @@ def relay(client, remote, first=None, limit=None, records=None, cut_off=None,
                     break
                 if records is not None:
                     records.feed(chunk)
-                if upload:
-                    client_spoke.set()
-                elif not heard and client_spoke.is_set():
+                if opening is not None:
+                    opening += chunk[:64]
+                    refusal = _refuses(opening)
+                    if refusal is not None:
+                        opening = None
+                        if refusal:
+                            refused.set()
+                            broke()
+                        else:
+                            client_spoke.set()
+                elif not heard and client_spoke.is_set() and not upload:
                     heard = True
                     answered()
                 if limit is not None:
@@ -342,22 +385,24 @@ def _automatic(client, remote, host, port, frag, log_q, early, connect, track, m
                records):
     """Send the ClientHello each way in turn until the site answers.
 
-    Returns (remote, start, answered) to relay, or Nones when nothing got
-    through. A reply alone does not show that the site sent it: a filter can
-    answer in its place. So the method is remembered only by `answered`, once
-    the client has accepted the site's certificate and the site replied again.
+    Returns (remote, start, answered, broke) to relay, or Nones when nothing
+    got through. A reply alone does not show that the site sent it: a filter
+    can answer in its place. So the method is remembered only by `answered`,
+    once the client has accepted the site's certificate and the site replied
+    again. If the connection breaks before that, `broke` has the next one
+    start with another method: this one cannot be repeated for the client.
     A connection that is reset, or answered with anything but a TLS handshake,
     has failed, and the next method starts at once on a fresh one. One that
     stays silent may only be slow: the next method starts beside it, and the
     first to be answered wins. All of them share one time limit.
     """
     if _first_to_speak(client, remote, early) == "remote":
-        return remote, None, None
+        return remote, None, None, None
     first = _read_client_hello(client, early)
     if not first:
-        return remote, lambda: _shutdown(remote, socket.SHUT_WR), None
+        return remote, lambda: _shutdown(remote, socket.SHUT_WR), None, None
     if not is_client_hello(first):
-        return remote, lambda: remote.sendall(first), None
+        return remote, lambda: remote.sendall(first), None, None
     size = _first_record_size(first)
     hello, rest = first[:size], first[size:]
     known = memory.get(host) is not None
@@ -417,9 +462,18 @@ def _automatic(client, remote, host, port, frag, log_q, early, connect, track, m
                         log_q.put(("INFO", f"{host}: {name} gets through, "
                                            "remembered for this site"))
 
+                def broke():
+                    if memory.rejected(host, *method):
+                        log_q.put(("WARNING",
+                                   f"{host}: {name} got a reply, but no secure "
+                                   "connection. Another method comes first next time"))
+                    else:
+                        log_q.put(("WARNING", f"{host}: no method leads to a secure "
+                                              "connection"))
+
                 records.feed(reply)
                 client.sendall(reply)
-                return sock, None, answered
+                return sock, None, answered, broke
             if reply:
                 refusal = sock, reply
             moving_on(tried, "failed")
@@ -430,9 +484,9 @@ def _automatic(client, remote, host, port, frag, log_q, early, connect, track, m
         # Whatever the site said, such as a TLS alert, is the client's to see.
         sock, reply = refusal
         client.sendall(reply)
-        return sock, None, None
+        return sock, None, None, None
     memory.failed(host)
-    return None, None, None
+    return None, None, None, None
 
 
 def handle_connect(client, host, port, use_doh, frag, log_q, doh_url=None, fallback=False,
@@ -445,7 +499,8 @@ def handle_connect(client, host, port, use_doh, frag, log_q, doh_url=None, fallb
         log_q.put(("INFO", f"{host}: skips HelloShard, passed on unchanged"))
     try:
         try:
-            remote = connect_remote(host, port, use_doh, log_q, doh_url=doh_url, fallback=fallback)
+            remote = connect_remote(host, port, use_doh, log_q, doh_url=doh_url,
+                                    fallback=fallback, private_ok=plain)
         except Exception as e:
             _log_failure(log_q, host, port, e)
             try: client.sendall(_BAD_GATEWAY)
@@ -472,13 +527,14 @@ def handle_connect(client, host, port, use_doh, frag, log_q, doh_url=None, fallb
 
             def connect(timeout):
                 sock = connect_remote(host, port, use_doh, log_q, doh_url=doh_url,
-                                      fallback=fallback, timeout=timeout)
+                                      fallback=fallback, timeout=timeout,
+                                      private_ok=plain)
                 opened.append(sock)
                 return sock
 
             chosen = None
             try:
-                chosen, start, answered = _automatic(
+                chosen, start, answered, broke = _automatic(
                     client, remote, host, port, frag, log_q, early, connect,
                     track or (lambda sock: None), memory, records)
             finally:
@@ -489,7 +545,7 @@ def handle_connect(client, host, port, use_doh, frag, log_q, doh_url=None, fallb
             remote = chosen
             if remote is not None:
                 relay(client, remote, start, records=records, cut_off=cut_off,
-                      answered=answered)
+                      answered=answered, broke=broke)
             return
 
         def send_first():
@@ -629,7 +685,7 @@ def _body_length(headers):
 
 
 def handle_http(client, method, url, headers, use_doh, log_q, doh_url=None, fallback=False,
-                version="HTTP/1.1", track=None):
+                version="HTTP/1.1", track=None, skip=None):
     target = _http_target(url)
     if target is None:
         log_q.put(("ERROR", "Bad port in URL: invalid request target"))
@@ -637,6 +693,7 @@ def handle_http(client, method, url, headers, use_doh, log_q, doh_url=None, fall
         except OSError: pass
         return
     host, port, path = target
+    plain = skip is not None and skip(host)
 
     headers = _close_after_response(_strip_hop_by_hop(headers))
     limit = _body_length(headers)
@@ -648,7 +705,8 @@ def handle_http(client, method, url, headers, use_doh, log_q, doh_url=None, fall
     remote = None
     try:
         try:
-            remote = connect_remote(host, port, use_doh, log_q, doh_url=doh_url, fallback=fallback)
+            remote = connect_remote(host, port, use_doh, log_q, doh_url=doh_url,
+                                    fallback=fallback, private_ok=plain)
         except Exception as e:
             # Surface an unreachable/unresolvable target as a defined 502,
             # exactly as the CONNECT path does — never a silent client drop.
@@ -778,7 +836,7 @@ def handle_client(client, use_doh, frag, log_q, listen_port=None, doh_url=None, 
                 authority += f":{port}"
             log_q.put(("INFO", f"{method}  http://{authority}"))
             handle_http(client, method, url, rh + body, use_doh, log_q,
-                        doh_url=doh_url, fallback=fallback, version=version, track=track)
+                        doh_url=doh_url, fallback=fallback, version=version, track=track, skip=skip)
     except Exception as e:
         log_q.put(("DEBUG", f"handle_client: {e}"))
     finally:

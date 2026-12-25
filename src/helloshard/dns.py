@@ -2,6 +2,7 @@
 from __future__ import annotations
 
 import errno
+import ipaddress
 import os
 import socket
 import base64
@@ -247,6 +248,39 @@ def _refuse_blocked(hostname, ip):
     if ip in ("0.0.0.0", "::"):
         raise BlockedByDNS(getattr(socket, "EAI_NONAME", -2),
                            f"{hostname} is blocked by the DNS service")
+
+
+class PrivateAddress(socket.gaierror):
+    """A public name led to this computer or a device on its network."""
+
+
+_LOOPBACK = tuple(map(ipaddress.ip_network, ("127.0.0.0/8", "::1/128")))
+_PRIVATE = _LOOPBACK + tuple(map(ipaddress.ip_network, (
+    "10.0.0.0/8", "172.16.0.0/12", "192.168.0.0/16", "169.254.0.0/16",
+    "fc00::/7", "fe80::/10")))
+
+
+def _public_only(hostname, ips, secure=True):
+    """`ips` without those a public name has no business pointing at.
+
+    Anyone can point a name of theirs at a device behind your router, and a
+    web page under that name could then talk to it (DNS rebinding). Browsers
+    guard against this by address, which they cannot see behind a proxy.
+    The network's own DNS (not `secure`) may rightly name devices on the
+    network, such as a sign-in page, but never this computer.
+    """
+    refused = _PRIVATE if secure else _LOOPBACK
+
+    def is_public(ip):
+        address = ipaddress.ip_address(ip.partition("%")[0])
+        address = getattr(address, "ipv4_mapped", None) or address
+        return not any(address in network for network in refused)
+
+    public = tuple(ip for ip in ips if is_public(ip))
+    if ips and not public:
+        raise PrivateAddress(getattr(socket, "EAI_NONAME", -2),
+                             f"{hostname} points to a private address")
+    return public
 
 
 def _no_route_error(hostname, ip):
@@ -835,7 +869,7 @@ def secure_dns_works(custom_doh_url=None):
 
 
 def resolve_doh(hostname, use_doh, log_q, custom_doh_url=None,
-                allow_fallback=False):
+                allow_fallback=False, private_ok=False):
     """Resolve `hostname` to a single reachable IP for an outbound connection.
 
     Delegates the resolution chain to `_resolve_name`, then applies the
@@ -848,8 +882,8 @@ def resolve_doh(hostname, use_doh, log_q, custom_doh_url=None,
     """
     if _is_ip(hostname):
         return hostname
+    listed = _hosts_names().get(hostname.rstrip(".").lower())
     if use_doh:
-        listed = _hosts_names().get(hostname.rstrip(".").lower())
         if listed is not None:
             _refuse_blocked(hostname, listed)
             return listed
@@ -857,8 +891,11 @@ def resolve_doh(hostname, use_doh, log_q, custom_doh_url=None,
             return _system_lookup(hostname)
     ip = _resolve_shared(hostname, use_doh, log_q, custom_doh_url,
                          allow_fallback)
-    ip = ip[0] if isinstance(ip, tuple) else ip
-    _refuse_blocked(hostname, ip)
+    ips = ip if isinstance(ip, tuple) else (ip,)
+    _refuse_blocked(hostname, ips[0])
+    if not (private_ok or listed or _is_local_name(hostname)):
+        ips = _public_only(hostname, ips, secure=use_doh)
+    ip = ips[0]
     return _routable_or_raise(hostname, ip, log_q)
 
 
@@ -1093,15 +1130,15 @@ def ipv6_available():
     return _family_usable(socket.AF_INET6)
 
 
-def connection_targets(host, secure, log_q, url, fallback):
-    """Return initial addresses and whether a secure AAAA query is useful."""
+def connection_targets(host, secure, log_q, url, fallback, private_ok=False):
+    """Return initial addresses and whether a secure AAAA query is useful.
+    `private_ok` lets a public name lead to a device on this network."""
     if _is_ip(host):
         return (host,), False
-    if secure:
-        listed = _hosts_names().get(host.rstrip(".").lower())
-        if listed:
-            _refuse_blocked(host, listed)
-            return (listed,), False
+    listed = _hosts_names().get(host.rstrip(".").lower())
+    if secure and listed:
+        _refuse_blocked(host, listed)
+        return (listed,), False
     if not secure or _is_local_name(host):
         info = socket.getaddrinfo(host, None, type=socket.SOCK_STREAM)
         ips = tuple(dict.fromkeys(sa[0] for family, _, _, _, sa in info
@@ -1109,11 +1146,15 @@ def connection_targets(host, secure, log_q, url, fallback):
         if not ips:
             raise socket.gaierror(f"no usable address for {host}")
         _refuse_blocked(host, ips[0])
+        if not (private_ok or listed or _is_local_name(host)):
+            ips = _public_only(host, ips, secure=False)
         return ips, False
 
     result = _resolve_shared(host, True, log_q, url, fallback)
     ips = result if isinstance(result, tuple) else (result,)
     _refuse_blocked(host, ips[0])
+    if not private_ok:
+        ips = _public_only(host, ips)
     if _skip_unroutable(ips[0]):
         if ":" in ips[0]:
             raise _no_route_error(host, ips[0])
@@ -1121,7 +1162,7 @@ def connection_targets(host, secure, log_q, url, fallback):
     return ips, ":" not in ips[0]
 
 
-def ipv6_targets(host, url, log_q, deadline):
+def ipv6_targets(host, url, log_q, deadline, private_ok=False):
     """Recovery lookups use only the selected secure DNS policy."""
     key = ("AAAA", host, url, False)
 
@@ -1141,4 +1182,5 @@ def ipv6_targets(host, url, log_q, deadline):
             _cache_put(key, (), data)
         return ()
 
-    return _shared(key, lookup)
+    ips = _shared(key, lookup)
+    return ips if private_ok else _public_only(host, ips)

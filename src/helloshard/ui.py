@@ -226,6 +226,9 @@ class Window(Adw.ApplicationWindow):
         skip = Gio.SimpleAction.new("skip-site", GLib.VariantType.new("s"))
         skip.connect("activate", lambda _a, p: self.skip_site(p.get_string()))
         self.add_action(skip)
+        test = Gio.SimpleAction.new("test-site", GLib.VariantType.new("s"))
+        test.connect("activate", lambda _a, p: self.find_what_works(p.get_string()))
+        self.add_action(test)
         page = Gio.SimpleAction.new("page", GLib.VariantType.new("s"))
         page.connect("activate",
                      lambda _a, p: self.stack.set_visible_child_name(p.get_string()))
@@ -418,14 +421,16 @@ class Window(Adw.ApplicationWindow):
 
         group = Adw.PreferencesGroup()
         group.add(self.set_learned)
-        self.set_port = Adw.SpinRow.new_with_range(PORT_MIN, PORT_MAX, 1)
-        self.set_port.set_title(_("Port"))
-        self.set_port.set_subtitle(_("Change only if another app already uses it"))
-        group.add(self.set_frag)
-        group.add(self.set_port)
         page.add(group)
         page.add(self._build_apps_group())
         page.add(self._build_skip_group())
+
+        advanced = Adw.PreferencesGroup(title=_("Advanced"))
+        self.set_port = Adw.SpinRow.new_with_range(PORT_MIN, PORT_MAX, 1)
+        self.set_port.set_title(_("Port"))
+        self.set_port.set_subtitle(_("Change only if another app already uses it"))
+        advanced.add(self.set_frag)
+        advanced.add(self.set_port)
 
         group = Adw.PreferencesGroup(
             title=_("DNS"),
@@ -459,6 +464,8 @@ class Window(Adw.ApplicationWindow):
                                        margin_start=12, css_classes=["caption"])
         group.add(self.language_note)
         page.add(group)
+
+        page.add(advanced)
 
         group = Adw.PreferencesGroup(title=_("Troubleshooting"))
         self.set_verbose = Adw.SwitchRow(
@@ -945,13 +952,15 @@ class Window(Adw.ApplicationWindow):
                         _("Check the results below. A failed connection alone cannot confirm blocking.")),
         }[kind]
 
-    def find_what_works(self):
+    def find_what_works(self, name=""):
+        """The test's window, with a site filled in if one is given."""
         site = Adw.EntryRow(title=_("Blocked site, for example example.org"),
                             input_purpose=Gtk.InputPurpose.URL,
                             show_apply_button=False)
         test = Gtk.Button(label=_("Test"), valign=Gtk.Align.CENTER,
                           css_classes=["suggested-action"])
         site.add_suffix(test)
+        site.set_text(name)
         ask = Adw.PreferencesGroup(
             description=_("Downloads the start of the site’s home page over HTTPS, without signing in. "
                           "The comparison also asks your system DNS for the site name."))
@@ -1000,7 +1009,7 @@ class Window(Adw.ApplicationWindow):
             child=box, hscrollbar_policy=Gtk.PolicyType.NEVER, propagate_natural_height=True))
         view.add_top_bar(Adw.HeaderBar())
         dialog = Adw.Dialog(title=_("Find What Works"), child=view, content_width=480,
-                            content_height=640, focus_widget=site)
+                            content_height=640, focus_widget=test if name else site)
         state = {"open": True, "rows": {}, "search": 0}
         dialog.connect("closed", lambda *_args: state.update(open=False))
 
@@ -1042,6 +1051,10 @@ class Window(Adw.ApplicationWindow):
                 elif reason == "no route":
                     title = _("No route to the address")
                     text = _("DNS found an address, but your network has no route to it.")
+                elif reason == "private address refused":
+                    title = _("Not opened for your safety")
+                    text = _("This name points to your computer or a device on your network. "
+                             "If you expect that, let the site skip HelloShard.")
                 else:
                     text = _("Check your connection and DNS settings, then try again.")
             else:
@@ -1301,7 +1314,7 @@ class Window(Adw.ApplicationWindow):
         self.status_text.set_label(text)
         show = getattr(self.get_application(), "show_proxy_state", None)
         if show is not None:
-            show(state in (ON, STARTING), busy)
+            show(state in (ON, STARTING), busy, self.proxy.port if state == ON else 0)
         self.stats.set_reveal_child(state == ON)
         self._update_stats()
         self._refresh_settings_ui()
@@ -1700,6 +1713,10 @@ class Window(Adw.ApplicationWindow):
         if site is not None:
             _name_control(row.more, _("More options for {site}").format(site=site))
             menu = Gio.Menu()
+            if finder.clean_site(site) is not None:
+                item = Gio.MenuItem.new(_("Test {site}").format(site=site), None)
+                item.set_action_and_target_value("win.test-site", GLib.Variant("s", site))
+                menu.append_item(item)
             item = Gio.MenuItem.new(_("Skip HelloShard for {site}").format(site=site), None)
             item.set_action_and_target_value("win.skip-site", GLib.Variant("s", site))
             menu.append_item(item)
@@ -1823,6 +1840,11 @@ class HelloShardApp(Adw.Application):
         proxy = Gio.SimpleAction.new_stateful("proxy", None, GLib.Variant("b", False))
         proxy.connect("change-state", self._on_proxy_change)
         self.add_action(proxy)
+        # For the launchers of added apps (apps.py), which must not trust
+        # whatever else may be listening on the port. 0 while the proxy is off.
+        port = Gio.SimpleAction.new_stateful("port", None, GLib.Variant("i", 0))
+        port.connect("change-state", lambda *_args: None)       # not to be set by others
+        self.add_action(port)
         self.set_accels_for_action("win.shortcuts", ["<Control>question", "<Control>slash"])
         self.set_accels_for_action("win.hide", ["<Control>h"])
         self.set_accels_for_action("win.toggle", ["<Control>p"])
@@ -1870,7 +1892,10 @@ class HelloShardApp(Adw.Application):
             self.window.settings["welcomed"] = True      # show it only once
             self.window.show_welcome()
 
-    def show_proxy_state(self, on, busy):
+    def show_proxy_state(self, on, busy, port=0):
+        action = self.lookup_action("port")
+        if action is not None:
+            action.set_state(GLib.Variant("i", port))
         # Keep the boolean target for older extensions. While the action
         # is disabled, Quick Settings can show the transition in progress.
         action = self.lookup_action("proxy")

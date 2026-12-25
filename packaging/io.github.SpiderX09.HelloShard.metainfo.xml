@@ -93,6 +93,18 @@
     <control>touch</control>
   </supports>
   <releases>
+    <release version="2.24.0" date="2026-12-25">
+      <description>
+        <p>Safer connections, and an Automatic that gives up on bad methods.</p>
+        <ul>
+          <li>Public site names that lead to your computer or home network are no longer opened; let a home server under a public name skip HelloShard</li>
+          <li>Automatic starts with another method after a filter answers with its own certificate or cuts the connection early</li>
+          <li>Apps opened through HelloShard follow a changed port, and a notification says when one could not be opened</li>
+          <li>Test a site straight from Activity</li>
+          <li>Piece size and Port are now under Advanced in Settings</li>
+        </ul>
+      </description>
+    </release>
     <release version="2.23.0" date="2026-12-25">
       <description>
         <p>Wi-Fi sign-in pages open while the proxy is on.</p>

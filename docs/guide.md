@@ -55,6 +55,8 @@ Each method changes only how the start of a connection is sent. The site receive
 
 With **Automatic**, HelloShard sends each new connection the way it last worked for that site. A site it does not know starts with what works for other addresses of the same site, such as `img.example.org` after `www.example.org`, or else for several other sites on the same network. Otherwise it starts with Name split. If the site resets the connection or answers with anything but the start of a secure connection, HelloShard opens a fresh one and tries the others in turn: Name split, Record split, Small pieces, Record split + pieces. If the site stays silent for a few seconds, the next method starts beside the first, and whichever is answered first is used. Your browser waits a little longer, and sees nothing else.
 
+Sometimes a reply is not the site's: a filter can answer with a certificate of its own, or let the connection begin and cut it at once. Your browser then shows an error, and HelloShard cannot start that connection again on its behalf. It notes that the method led nowhere, says so in Activity, and starts with another one next time, so reload the page. The note lasts ten minutes, or until the network changes, and is never saved. A site whose own certificate is bad causes the same note, which does no harm: your browser still decides whether to trust it.
+
 All methods together get ten seconds. When none is answered in that time, HelloShard gives that site only three seconds for the next minute, or until the network changes, so a dead site does not hold up every page that refers to it.
 
 The method that gets through is remembered for that site once your browser has accepted the site's certificate and the site has replied again, so a block page that answers in its place is not. The next connections go straight through. When nothing gets through, Activity says so; this alone does not identify the cause (see [Limits](#limits)).
@@ -67,7 +69,7 @@ A slow site can make Automatic move on when it did not need to. That costs a mom
 
 ### Find what works
 
-Press **Site Still Blocked?** on Home, or **Find what works** in Settings. Enter a site name. If you paste a URL, HelloShard uses only the name. For each method, the test opens the site's home page over HTTPS and downloads about the first 64 KB. It starts the connections half a second apart, because some filters are reported to freeze a site that is opened several times at once. It checks the certificate, sends no browser cookies, and names itself to the site as HelloShard. It follows up to three redirects, only within the same site, with or without `www.`. It cannot test a specific page, account, video or QR login.
+Press **Site Still Blocked?** on Home, or **Find what works** in Settings, and enter a site name. From **Activity**, open the menu beside a connection and choose **Test …** to have the name filled in. If you paste a URL, HelloShard uses only the name. For each method, the test opens the site's home page over HTTPS and downloads about the first 64 KB. It starts the connections half a second apart, because some filters are reported to freeze a site that is opened several times at once. It checks the certificate, sends no browser cookies, and names itself to the site as HelloShard. It follows up to three redirects, only within the same site, with or without `www.`. It cannot test a specific page, account, video or QR login.
 
 The download matters because some networks let every connection begin and then cut it off after a few packets. A site then seems to answer, but its pages never load. The test reports this as **The connection was cut off partway**. Most home pages are long enough to show it; when one is not, the result says so.
 
@@ -99,6 +101,8 @@ In **Settings → Apps That Ignore the Proxy**, choose **Add App…** and pick t
 
 - in the standard proxy variables (`http_proxy`, `https_proxy` and their upper-case spellings), which most command-line tools and many other programs read;
 - and for apps built on Chromium or Electron, which ignore those, as `--proxy-server`. HelloShard spots these apps by the files Chromium installs next to them; the **Use the Chromium proxy option** switch under each app overrides that guess.
+
+The launcher asks HelloShard itself which port the proxy is on, so the app's traffic never goes to another program that happens to use that port. If the proxy does not turn on, the app is not opened, and a notification says so.
 
 Close the app before opening its HelloShard version: apps such as Steam, Discord and VS Code allow only one copy, and a second start only hands over to the copy already open, without the proxy. Some apps ignore both ways of being given a proxy; HelloShard cannot help those.
 
@@ -136,6 +140,8 @@ A built-in server that does not answer is tried last for two minutes, then by on
 
 Some DNS services block a name, such as an ad server, by answering `0.0.0.0`. HelloShard does not connect there, because that address leads to your own computer. Activity shows the name as blocked by your DNS service.
 
+A public name can also point at your own computer, router or another device on your network. A hostile page could use that to reach them, which browsers cannot fully check for behind a proxy. HelloShard does not open such names, and Activity says why. If you run a home server under a name like that, add it to [Sites that skip HelloShard](#sites-that-skip-helloshard). Addresses you enter directly, local names and entries in `/etc/hosts` work as before. With Secure DNS off, or during a Wi-Fi sign-in, only names that point at your own computer are refused, because your network's DNS may name its own devices.
+
 When a site has several addresses, HelloShard tries IPv4 first. If the connection fails or takes more than 250 milliseconds, it can try another address, including IPv6 when available. These attempts share a ten-second connection timeout. Only the first successful connection receives the browser’s data. Once a site responds, HelloShard passes its response back to the browser, including any access restrictions.
 
 When the desktop reports a network change or the computer wakes from sleep, HelloShard clears cached DNS answers, resolver failures and IPv4 and IPv6 route information. It closes the idle secure DNS connections and retries a lookup interrupted by a network change once. Connections made through a network you have left are ended as soon as another one is available, so apps can reconnect at once. Other connections stay open. If the network switch interrupted a download or stream, you may need to retry it in the app. A site that stops acknowledging data is given up after two minutes.
@@ -169,6 +175,9 @@ If nothing is offered, your desktop may not check for sign-in pages. Choose **Si
 - **It is not a VPN.** It does not hide your IP address or add encryption.
 - **It will not beat every filter.** It helps against filters that read the site name from the first packets. Splitting cannot help if all available addresses are blocked, the filter reassembles the whole handshake, or the network cuts connections off after a certain amount of data. A connection test cannot prove which filter, if any, is involved.
 - **Only apps that use the GNOME proxy settings are covered.** Some apps ignore them or have their own.
+- **Browsers stop encrypting site names themselves.** Some sites, many of them behind Cloudflare, support Encrypted Client Hello, which hides the name completely. Chromium and Firefox use it when they look up a site themselves, but not through a proxy, where HelloShard does the lookup. Splitting hides the name only from filters that do not put it back together. If such a site opens without HelloShard, let it [skip HelloShard](#sites-that-skip-helloshard).
+- **Many tabs can wait for each other.** Chrome and other Chromium browsers open at most 32 connections through a proxy by default. If many tabs hold connections open, new pages may wait.
+- **HelloShard serves 256 connections at a time.** When all are taken and another arrives, it ends the one that has been silent the longest, if that is at least a minute.
 - **HTTP/3 and other UDP traffic, such as most voice and video calls, does not pass through it.** Browsers use HTTP/2 or HTTP/1.1 with a proxy instead.
 - **Only Ubuntu 24.04 and 26.04 with GNOME are tested.** On Ubuntu 26.10, only the Quick Settings toggle is. Avoid it where an administrator manages your proxy settings.
 
@@ -316,7 +325,7 @@ When you change interface text in the code, run `python3 packaging/translations.
 ## Making a release
 
 1. Set the new version in `src/helloshard/__init__.py`, `packaging/debian/control`, the README's install steps, `CHANGELOG.md` and the releases in `packaging/io.github.SpiderX09.HelloShard.metainfo.xml`.
-2. Once the change is on `main` and its tests pass, push a tag: `git tag v2.23.0 && git push origin v2.23.0`.
+2. Once the change is on `main` and its tests pass, push a tag: `git tag v2.24.0 && git push origin v2.24.0`.
 
 GitHub then tests it, builds the package and the Flatpak, publishes the release and updates the apt repository. The repository lives in a release named `apt`, a prerelease that is never marked latest, because networks that block GitHub Pages usually still allow GitHub release downloads. A copy also goes to GitHub Pages for 2.2.0, which pointed there. The repository is signed with the key in the `APT_SIGNING_KEY` secret. Its public half is `packaging/apt/helloshard-archive-keyring.asc`, which the package installs, and the release fails if the two do not match.
 
