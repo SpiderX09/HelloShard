@@ -31,6 +31,7 @@ ORDER = (SPLIT_NAME, RECORDS, PIECES, RECORDS_PIECES)
 MAX_SITES = 1000
 KEEP_SECONDS = 30 * 86400    # an entry not used for this long is dropped
 _REFRESH_SECONDS = 86400     # write down that an entry is in use this often
+REJECTED_SECONDS = 600       # how long a method whose connections broke is tried last
 FAILURE_SECONDS = 60         # how long a site that nothing got through to is hurried
 _VERSION = 2
 _ANY = "any"                 # entries from before networks were told apart
@@ -60,6 +61,7 @@ class Learned:
         self._lock = threading.Lock()
         self._sites = OrderedDict()     # (network, host): (method, size, last used)
         self._failures = {}             # host: when nothing got through; never saved
+        self._rejected = {}             # (host, method, size): when; never saved
         self._listeners = []
         self._load()
 
@@ -159,17 +161,40 @@ class Learned:
         return entry[:2] if entry else None
 
     def order(self, host, frag):
-        """(method, piece size) pairs to try for `host`, best guess first."""
+        """(method, piece size) pairs to try for `host`, best guess first.
+        Those that lately led nowhere come last, the oldest such first."""
         tries = [(m, frag) for m in ORDER]
         host = host.lower()
         with self._lock:
             _key, entry = self._find(host)
             method, size = entry[:2] if entry else self._guess(host)
+            rejected = dict(self._rejected)
         best = (method, size if method in USES_PIECE_SIZE else frag)
         if best in tries:
             tries.remove(best)
         tries.insert(0, best)
-        return tries
+        oldest = time.monotonic() - REJECTED_SECONDS
+
+        def broke_at(entry):
+            at = rejected.get(self._attempt(host, *entry), 0)
+            return at if at > oldest else 0
+        return sorted(tries, key=broke_at)
+
+    @staticmethod
+    def _attempt(host, method, frag):
+        return host.lower(), method, frag if method in USES_PIECE_SIZE else 0
+
+    def rejected(self, host, method, frag):
+        """A site answered this method, but no secure connection came of it: a
+        filter may have answered in its place, or cut in. Returns whether
+        there is a method left that this has not just happened to."""
+        now = time.monotonic()
+        with self._lock:
+            self._rejected = {key: at for key, at in self._rejected.items()
+                              if now - at < REJECTED_SECONDS}
+            self._rejected[self._attempt(host, method, frag)] = now
+            broken = {key[1] for key in self._rejected if key[0] == host.lower()}
+        return not broken.issuperset(ORDER)
 
     def worked(self, host, method, frag):
         """Record what got through. True when that changed what is kept."""
@@ -178,6 +203,7 @@ class Learned:
         entry = (method, frag if method in USES_PIECE_SIZE else 0)
         with self._lock:
             self._failures.pop(host, None)
+            self._rejected.pop(self._attempt(host, method, frag), None)
             key, known = self._find(host)
             guess = self._guess(host)
             if known is None and entry == guess:
@@ -215,11 +241,13 @@ class Learned:
         """The network changed, so earlier failures say nothing."""
         with self._lock:
             self._failures.clear()
+            self._rejected.clear()
 
     def forget_all(self):
         with self._lock:
             self._sites.clear()
             self._failures.clear()
+            self._rejected.clear()
             try:
                 self.path.unlink()
             except FileNotFoundError:

@@ -24,6 +24,7 @@ _RX_UDP_FAIL    = re.compile(r"^Public DNS unavailable for (?P<host>\S+)\s+->\s+
 _RX_NOCON_NX     = re.compile(r"^Could not connect to (?P<host>\S+):(?P<port>\d+)\s+->\s+.*NXDOMAIN")
 _RX_NOCON_NOADDR = re.compile(r"^Could not connect to (?P<host>\S+):(?P<port>\d+)\s+->\s+.*no usable address")
 _RX_NOCON_BLOCKED = re.compile(r"^Could not connect to (?P<host>\S+):(?P<port>\d+)\s+->\s+.*is blocked by the DNS service$")
+_RX_NOCON_PRIVATE = re.compile(r"^Could not connect to (?P<host>\S+):(?P<port>\d+)\s+->\s+.*points to a private address$")
 _RX_NOCON_SERVFAIL = re.compile(r"^Could not connect to (?P<host>\S+):(?P<port>\d+)\s+->\s+.*SERVFAIL")
 _RX_NOCON_DNS = re.compile(r"^Could not connect to (?P<host>\S+):(?P<port>\d+)\s+->\s+.*(secure DNS unavailable|custom DoH endpoint failed)")
 _RX_NOCON   = re.compile(r"^Could not connect to (?P<host>\S+):(?P<port>\d+)\s+->")
@@ -106,6 +107,11 @@ def friendly_format(level, msg):
     m = _RX_NOCON_BLOCKED.match(msg)
     if m:
         return ("INFO", f"{m['host']} — blocked by your DNS service")
+
+    m = _RX_NOCON_PRIVATE.match(msg)
+    if m:
+        return ("WARNING", f"{m['host']}: not opened, as its name points to this "
+                           "computer or a device on your network")
 
     m = _RX_NOCON_SERVFAIL.match(msg)
     if m:

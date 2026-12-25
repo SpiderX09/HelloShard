@@ -35,7 +35,7 @@ def _open(args):
     from helloshard import skiplist
     settings = load_linux_settings() or default_settings()
     skip = skiplist.everything(skiplist.load(), settings["skip_local"])
-    return apps.open_app(rest[0], "--chromium" in rest, settings["port"], skip=skip)
+    return apps.open_app(rest[0], "--chromium" in rest, skip=skip)
 
 
 def main(argv=None):

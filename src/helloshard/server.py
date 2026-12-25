@@ -2,7 +2,9 @@
 from __future__ import annotations
 
 import errno
+import select
 import socket
+import struct
 import subprocess
 import threading
 import time
@@ -40,6 +42,8 @@ _TRANSIENT_BACKOFF = 0.05   # seconds between retries during such a run
 # log at most once every _LIMIT_WARNING_INTERVAL seconds.
 _SLOT_WAIT = 1.0
 _LIMIT_WARNING_INTERVAL = 30.0
+# At the cap, a connection silent for this many seconds gives up its place.
+_IDLE_ENOUGH = 60.0
 
 _PROXY_LABEL = "GNOME desktop proxy"
 _MSG_STOPPED = f"Proxy stopped. {_PROXY_LABEL} restored."
@@ -57,6 +61,27 @@ def _is_transient_accept_error(exc):
     return err in _TRANSIENT_ERRNO
 
 
+def _is_waiting(listener):
+    """Whether a client is waiting to be accepted."""
+    poller = select.poll()
+    try:
+        poller.register(listener, select.POLLIN)
+        return bool(poller.poll(0))
+    except (OSError, ValueError):
+        return False            # closed by stop()
+
+
+def _silent_for(sock):
+    """Seconds since anything passed over `sock`, as the kernel counts them."""
+    try:
+        info = sock.getsockopt(socket.IPPROTO_TCP, socket.TCP_INFO, 64)
+        # struct tcp_info in linux/tcp.h: 8 bytes, then 32-bit fields.
+        sent, _acked, received = struct.unpack_from("=3I", info, 8 + 9 * 4)
+    except (OSError, struct.error):
+        return 0.0
+    return min(sent, received) / 1000
+
+
 class _Connections:
     """The open sockets of one session, so Stop can end them all. Also counts
     connections for the status display."""
@@ -64,18 +89,36 @@ class _Connections:
     def __init__(self):
         self._lock = threading.Lock()
         self._sockets = set()
+        self._opened = {}       # client socket: all sockets of its connection
         self._closed = False
         self.total = 0
         self.active = 0
 
-    def opened(self):
+    def opened(self, client, sockets):
+        """`sockets` is the caller's own list, which it may still add to."""
         with self._lock:
             self.total += 1
             self.active += 1
+            self._opened[client] = sockets
 
-    def finished(self):
+    def finished(self, client):
         with self._lock:
             self.active -= 1
+            self._opened.pop(client, None)
+
+    def close_idlest(self):
+        """End the connection that has been silent the longest, if that is
+        long enough. Returns whether there was one."""
+        with self._lock:
+            idle = [(_silent_for(client), client) for client in self._opened]
+            seconds, client = max(idle, key=lambda entry: entry[0], default=(0.0, None))
+            if seconds < _IDLE_ENOUGH:
+                return False
+            sockets = list(self._opened.pop(client))
+            # Hung up while the lock keeps their handler from closing them.
+            for sock in sockets:
+                self._hang_up(sock)
+        return True
 
     def add(self, sock):
         with self._lock:
@@ -394,7 +437,7 @@ class ProxyServer:
                 mine.append(sock)
                 conns.add(sock)
 
-            conns.opened()
+            conns.opened(client, mine)
             try:
                 track(client)
                 handle_client(client, use_doh, frag, self.log_q,
@@ -404,7 +447,7 @@ class ProxyServer:
                               network_dns=lambda: self.signing_in)
             finally:
                 conns.discard(*mine)
-                conns.finished()
+                conns.finished(client)
                 conn_slots.release()
 
         # When the current run of back-to-back transient errors began; None
@@ -417,6 +460,13 @@ class ProxyServer:
         try:
             while not self._stop.is_set():
                 if not conn_slots.acquire(blocking=False):
+                    ended = _is_waiting(sock) and conns.close_idlest()
+                    if ended:
+                        self.log_q.put(("DEBUG", "Connection limit: ended an idle "
+                                                 "connection to make room"))
+                    if ended and conn_slots.acquire(timeout=_SLOT_WAIT):
+                        conn_slots.release()
+                        continue
                     now = time.monotonic()
                     if (last_limit_warning is None
                             or now - last_limit_warning >= _LIMIT_WARNING_INTERVAL):

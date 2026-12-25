@@ -28,7 +28,8 @@ def test_switch_changes_new_connections_and_keeps_existing_stream(monkeypatch):
         port = first.getsockname()[1]
 
         def connect():
-            return proxy.connect_remote("switch.test", port, True, queue.Queue())
+            return proxy.connect_remote("switch.test", port, True, queue.Queue(),
+                                        private_ok=True)
 
         with connect() as old, first.accept()[0] as peer:
             address = "127.0.0.2"

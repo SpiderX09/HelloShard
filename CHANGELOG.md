@@ -6,6 +6,39 @@ for its history. The Linux application has been rebranded from SNIper to
 HelloShard; saved preferences and proxy recovery files retain their old paths
 to keep existing installations working.
 
+## Unreleased
+
+### Security
+
+- **Names that lead into your own network.** A public site name could point at
+  your computer, your router or another device at home, and a hostile page
+  could use that to reach it. HelloShard no longer opens such names. If you run
+  a home server under a public name, let it skip HelloShard.
+- **Apps opened through HelloShard** trusted whatever program was listening on
+  its port. Their launchers now ask HelloShard itself where the proxy is.
+
+### Fixed
+
+- **Automatic** kept using a method that a filter answered with a certificate
+  of its own, or cut off right after the first reply. It now starts with
+  another method the next time, so reloading the page can help.
+- After you changed the port without restarting the proxy, app launchers waited
+  15 seconds and then gave up silently. They now use the port in use, and a
+  notification says when an app could not be opened.
+- With all 256 connections taken by idle ones, new ones waited without end. The
+  one silent the longest, for a minute or more, now makes room.
+
+### Added
+
+- **Test a site from Activity.** The menu beside a connection can open **Find
+  What Works** with the site filled in.
+- The guide now says that browsers do not use Encrypted Client Hello through
+  the proxy, and that Chromium browsers open at most 32 connections through one.
+
+### Changed
+
+- **Piece size** and **Port** moved to **Advanced** in Settings.
+
 ## 2.23.0 — 2026-12-25
 
 ### Added

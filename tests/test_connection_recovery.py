@@ -36,7 +36,7 @@ def resolver(monkeypatch):
 
 def connect(server):
     return proxy.connect_remote("service.test", server.getsockname()[1], True,
-                                queue.Queue(), "https://resolver.test/q")
+                                queue.Queue(), "https://resolver.test/q", private_ok=True)
 
 
 def test_fast_primary_needs_no_extra_query(resolver):

@@ -560,6 +560,11 @@ def steps():
     assert w._site_in(ui.LogEntry("WARNING", "news.example: Name split failed, "
                                              "trying Record split")) == "news.example"
     assert w._site_in(ui.LogEntry("OK", "Started — listening on port 1")) is None
+    w.lookup_action("test-site").activate(GLib.Variant("s", "news.example"))
+    yield from until(lambda: dialogs() is not None)
+    assert find_widget(dialogs(), ui.Adw.EntryRow).get_text() == "news.example"
+    dialogs().force_close()
+    yield from until(lambda: dialogs() is None)
     w.lookup_action("skip-site").activate(GLib.Variant("s", "news.example"))
     yield from until(lambda: "'news.example'" in ignored())
     w.unskip_site("news.example")
@@ -584,6 +589,13 @@ def steps():
     actions("DescribeAll", None, "(a{s(bgav)})")
     yield from until(lambda: replies)
     assert w.state == ui.ON and replies[0].unpack()[0]["proxy"][2] == [True]
+    # An app's launcher asks for the port in use, which nobody else may set.
+    actions("SetState", GLib.Variant("(sva{sv})", ("port", GLib.Variant("i", 1), {})), "()")
+    yield from until(lambda: len(replies) == 2)
+    asked = []
+    threading.Thread(target=lambda: asked.append(ui.apps.running_port()), daemon=True).start()
+    yield from until(lambda: asked)
+    assert asked == [w.proxy.port]
     # An external stop makes the Keep Running choice obsolete.
     w.close()
     yield from until(lambda: isinstance(dialogs(), ui.Adw.AlertDialog))
@@ -596,6 +608,7 @@ def steps():
     yield from until(lambda: dialogs() is None, seconds=2)
     assert mode() == "'none'" and w.get_visible()
     assert not app.lookup_action("proxy").get_state().get_boolean()
+    assert app.lookup_action("port").get_state().get_int32() == 0
     actions("SetState", GLib.Variant("(sva{sv})", ("proxy", GLib.Variant("b", True), {})),
             "()")
     yield from until(lambda: w.state == ui.ON)

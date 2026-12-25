@@ -88,6 +88,9 @@ class FakeInfo:
     def __init__(self, exec_line):
         self.values = {"Exec": exec_line}
 
+    def get_name(self):
+        return "Code"
+
     def get_string(self, key):
         return self.values.get(key)
 
@@ -98,13 +101,18 @@ def launches(monkeypatch):
     monkeypatch.setattr(apps.subprocess, "Popen",
                         lambda args, **kwargs: started.append((args, kwargs)))
     monkeypatch.setattr(apps, "_app_info", lambda desktop_id: FakeInfo(CODE))
+    monkeypatch.setattr(apps, "_say", lambda title, text: said.append(title))
+    said.clear()
     return started
 
 
+said = []
+
+
 def test_an_app_opens_through_a_running_proxy(launches, monkeypatch):
-    monkeypatch.setattr(apps, "is_listening", lambda port: True)
+    monkeypatch.setattr(apps, "running_port", lambda: 8881)
     monkeypatch.setattr(apps, "_turn_proxy_on", lambda: pytest.fail("already on"))
-    assert apps.open_app("code.desktop", True, 8881) == 0
+    assert apps.open_app("code.desktop", True) == 0
     ((args, kwargs),) = launches
     assert args == ["/usr/share/code/code", "--proxy-server=http://127.0.0.1:8881"]
     assert kwargs["env"]["https_proxy"] == "http://127.0.0.1:8881"
@@ -113,25 +121,28 @@ def test_an_app_opens_through_a_running_proxy(launches, monkeypatch):
 
 def test_the_proxy_is_turned_on_first(launches, monkeypatch):
     state = {"on": False}
-    monkeypatch.setattr(apps, "is_listening", lambda port: state["on"])
+    monkeypatch.setattr(apps, "running_port", lambda: 9001 if state["on"] else None)
     monkeypatch.setattr(apps, "_turn_proxy_on", lambda: state.update(on=True))
-    assert apps.open_app("code.desktop", False, 8881) == 0
+    assert apps.open_app("code.desktop", False) == 0
     assert launches[0][0] == ["/usr/share/code/code"]
+    # The port the proxy really is on, whatever Settings say by now.
+    assert launches[0][1]["env"]["https_proxy"] == "http://127.0.0.1:9001"
 
 
 def test_without_a_proxy_the_app_is_not_started(launches, monkeypatch):
-    monkeypatch.setattr(apps, "is_listening", lambda port: False)
+    monkeypatch.setattr(apps, "running_port", lambda: None)
     monkeypatch.setattr(apps, "_turn_proxy_on", lambda: None)
-    assert apps.open_app("code.desktop", False, 8881, wait=0.3) == 1
-    assert launches == []
+    assert apps.open_app("code.desktop", False, wait=0.3) == 1
+    assert launches == [] and said == ["Code was not opened"]
 
 
 def test_an_uninstalled_app_is_reported(launches, monkeypatch):
     monkeypatch.setattr(apps, "_app_info", lambda desktop_id: None)
-    assert apps.open_app("gone.desktop", False, 8881) == 1
+    assert apps.open_app("gone.desktop", False) == 1
+    assert said == ["The app could not be opened"]
 
 
-def test_the_open_option_uses_the_saved_port(monkeypatch):
+def test_the_open_option_passes_on_the_skip_list(monkeypatch):
     seen = []
     monkeypatch.setattr(apps, "open_app",
                         lambda *args, skip=(): seen.append((*args, skip)) or 0)
@@ -139,6 +150,6 @@ def test_the_open_option_uses_the_saved_port(monkeypatch):
                         lambda: {"port": 9123, "skip_local": False})
     monkeypatch.setattr("helloshard.skiplist.load", lambda: ["mybank.com"])
     assert app.main(["--open", "code.desktop", "--chromium"]) == 0
-    assert seen == [("code.desktop", True, 9123,
+    assert seen == [("code.desktop", True,
                      ["localhost", "127.0.0.0/8", "::1", "mybank.com", "*.mybank.com"])]
     assert app.main(["--open"]) == 2

@@ -15,7 +15,6 @@ from __future__ import annotations
 import os
 import re
 import shlex
-import socket
 import subprocess
 import time
 from dataclasses import dataclass
@@ -247,12 +246,44 @@ def remove(launcher):
 
 
 # ── Opening an app ──────────────────────────────────────────────────────────
-def is_listening(port, timeout=0.3):
+_PATH = "/" + APP_ID.replace(".", "/")
+
+
+def running_port():
+    """The port HelloShard's proxy is on, or None while it is off.
+
+    HelloShard itself is asked, over the user's own D-Bus. Something else may
+    be listening on the port in Settings, and the app's traffic must not go
+    there; and a changed port only applies once the proxy restarts.
+    """
+    from gi.repository import Gio, GLib
+
     try:
-        with socket.create_connection((_HOST, port), timeout=timeout):
-            return True
-    except OSError:
-        return False
+        bus = Gio.bus_get_sync(Gio.BusType.SESSION, None)
+        (_enabled, _type, state), = bus.call_sync(
+            APP_ID, _PATH, "org.gtk.Actions", "Describe",
+            GLib.Variant("(s)", ("port",)), GLib.VariantType("((bgav))"),
+            Gio.DBusCallFlags.NO_AUTO_START, 5000, None).unpack()
+    except GLib.Error:
+        return None         # not running, or an older version
+    return state[0] or None if state else None
+
+
+def _say(title, text):
+    """Tell the user, who started this from the apps menu, not a terminal."""
+    from gi.repository import Gio, GLib
+
+    print(f"helloshard: {title}. {text}", flush=True)
+    try:
+        Gio.bus_get_sync(Gio.BusType.SESSION, None).call_sync(
+            "org.freedesktop.Notifications", "/org/freedesktop/Notifications",
+            "org.freedesktop.Notifications", "Notify",
+            GLib.Variant("(susssasa{sv}i)", (
+                "HelloShard", 0, "helloshard", title, text, [],
+                {"desktop-entry": GLib.Variant("s", APP_ID)}, -1)),
+            None, Gio.DBusCallFlags.NONE, 5000, None)
+    except GLib.Error:
+        pass
 
 
 def _turn_proxy_on():
@@ -266,7 +297,7 @@ def _turn_proxy_on():
         Gio.DBusCallFlags.NONE, 5000, None).unpack()[0]
     if running:
         bus.call_sync(
-            APP_ID, "/" + APP_ID.replace(".", "/"), "org.gtk.Actions", "Activate",
+            APP_ID, _PATH, "org.gtk.Actions", "Activate",
             GLib.Variant("(sava{sv})", ("start-proxy", [], {})), None,
             Gio.DBusCallFlags.NONE, 5000, None)
     else:
@@ -304,28 +335,33 @@ def _app_info(desktop_id):
     return find_app(desktop_id)
 
 
-def open_app(desktop_id, chromium, port, wait=15.0, skip=()):
+def open_app(desktop_id, chromium, wait=15.0, skip=()):
     """Turn the proxy on if needed, then start the app through it.
 
-    Returns an exit status. If the proxy does not come up, HelloShard's own
-    window says why, so the app is not started without it.
+    Returns an exit status. If the proxy does not come up, the app is not
+    started without it, and a notification says so.
     """
     from gi.repository import GLib
 
     info = _app_info(desktop_id)
     if info is None:
-        print(f"helloshard: {desktop_id} is no longer installed", flush=True)
+        _say(_("The app could not be opened"),
+             _("{app} is no longer installed.").format(app=desktop_id))
         return 1
-    if not is_listening(port):
+    name = info.get_name() or desktop_id
+    port = running_port()
+    if port is None:
         try:
             _turn_proxy_on()
         except GLib.Error as exc:
-            print(f"helloshard: could not turn the proxy on: {exc.message}", flush=True)
+            _say(_("{app} was not opened").format(app=name), exc.message)
             return 1
         deadline = time.monotonic() + wait
-        while not is_listening(port):
+        while (port := running_port()) is None:
             if time.monotonic() >= deadline:
-                print("helloshard: the proxy did not start", flush=True)
+                _say(_("{app} was not opened").format(app=name),
+                     _("The proxy did not turn on. Quit HelloShard, open it again "
+                       "and start the proxy there to see why."))
                 return 1
             time.sleep(0.2)
     args = command(info.get_string("Exec") or "", port, chromium, skip)
