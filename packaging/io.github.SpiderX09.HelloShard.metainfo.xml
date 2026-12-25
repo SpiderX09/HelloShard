@@ -93,6 +93,15 @@
     <control>touch</control>
   </supports>
   <releases>
+    <release version="2.24.4" date="2026-12-25">
+      <description>
+        <p>A fix for sites that stayed blocked.</p>
+        <ul>
+          <li>Some sites, such as Microsoft's sign-in page, ask the browser to name them a second time; that is now hidden from filters too</li>
+          <li>Checking whether a site skips HelloShard is faster, above all with a long list</li>
+        </ul>
+      </description>
+    </release>
     <release version="2.24.3" date="2026-12-25" urgency="high">
       <description>
         <p>A security fix.</p>

@@ -110,7 +110,9 @@ def matches(host, entries):
         if entry.startswith("*."):
             if host.endswith(entry[1:]):
                 return True
-        elif not is_address(entry) and (host == entry or host.endswith("." + entry)):
+        # Compared first: this runs for every connection, and telling whether
+        # an entry is an address is slow.
+        elif (host == entry or host.endswith("." + entry)) and not is_address(entry):
             return True
     return False
 

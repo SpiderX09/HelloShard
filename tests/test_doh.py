@@ -12,7 +12,7 @@ from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 
 import pytest
 
-from helloshard import dns, doh
+from helloshard import dns, doh, shaping
 
 
 @pytest.fixture
@@ -56,6 +56,7 @@ def resolver(tmp_path, monkeypatch):
                            host_header=name, port=server.server_port, endpoint=profile)
 
         try:
+            query.tls = context
             yield query, clients
         finally:
             doh.close_idle()
@@ -74,6 +75,17 @@ def test_reuse_and_isolation(resolver):
     assert clients[-1] != clients[0]
     with pytest.raises(ssl.SSLCertVerificationError):
         query(name="other.test")
+
+
+def test_a_second_client_hello_is_split_too(resolver, monkeypatch):
+    """A resolver that does not take the first key offered asks for another."""
+    query, _clients = resolver
+    query.tls.set_ecdh_curve("secp384r1")
+    split, real = [], shaping.send_hello
+    monkeypatch.setattr(shaping, "send_hello", lambda sock, hello, *rest: (
+        split.append(hello), real(sock, hello, *rest)))
+    assert query() == (200, b"test")
+    assert len(split) == 2 and all(b"resolver.test" in hello for hello in split)
 
 
 def test_reconnect_after_explicit_or_unannounced_close(resolver):

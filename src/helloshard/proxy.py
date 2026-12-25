@@ -23,7 +23,9 @@ from helloshard.config import (
 )
 from helloshard import dns
 from helloshard.records import Records
-from helloshard.shaping import AUTO, METHODS, PIECES, USES_PIECE_SIZE, send_hello
+from helloshard.shaping import (
+    AUTO, METHODS, PIECES, USES_PIECE_SIZE, before_hello, is_client_hello, send_hello,
+)
 
 _POLL_SECONDS = 15.0
 
@@ -187,10 +189,6 @@ def _log_failure(log_q, host, port, error):
     log_q.put((level, f"Could not connect to {host}:{port} -> {error}"))
 
 
-def is_client_hello(d):
-    return len(d) > 5 and d[0] == 0x16 and d[1] == 0x03 and d[5] == 0x01
-
-
 def _refuses(data):
     """Whether the browser broke off the TLS handshake, as it does over a
     certificate it does not trust, from its first bytes after the ClientHello.
@@ -199,8 +197,7 @@ def _refuses(data):
     In TLS 1.3 this message is encrypted, but its size gives it away: nothing
     else a browser says at this point is that short.
     """
-    if data[:1] == b"\x14":             # ChangeCipherSpec, sent for old middleboxes
-        data = data[6:]
+    data = data[before_hello(data):]
     if len(data) < 7:
         return None
     size = int.from_bytes(data[3:5], "big")
@@ -222,7 +219,7 @@ def _shutdown(sock, how=socket.SHUT_RDWR):
 
 
 def relay(client, remote, first=None, limit=None, records=None, cut_off=None,
-          answered=None, broke=lambda: None):
+          answered=None, broke=lambda: None, resend=None):
     """Copy bytes both ways until both sides finish, or either side breaks.
 
     The remote is read from the start, because some protocols (SSH, SMTP)
@@ -237,6 +234,8 @@ def relay(client, remote, first=None, limit=None, records=None, cut_off=None,
     client sent here, after the opening bytes.
     `broke()` is called once instead when no secure connection comes about:
     the client refuses the certificate, or the remote hangs up right away.
+    `resend(hello)`, if given, sends another ClientHello, should the site ask
+    the client for one (HelloRetryRequest). It names the site like the first.
     """
     began = time.monotonic()
     refused = threading.Event()
@@ -257,6 +256,7 @@ def relay(client, remote, first=None, limit=None, records=None, cut_off=None,
         told = records is None
         heard = upload or answered is None
         opening = b"" if upload and answered is not None else None
+        again = resend if upload else None
 
         def broken_off():
             if client_left.is_set():
@@ -278,14 +278,28 @@ def relay(client, remote, first=None, limit=None, records=None, cut_off=None,
                     if not heard and not refused.is_set():
                         heard = True
                         broke()
+                before = hello = b""
                 try:
                     chunk = src.recv(BUFFER)
+                    if again is not None:
+                        before, hello, chunk = _another_hello(src, chunk)
                 except OSError as exc:
                     if upload:
                         client_left.set()
                     elif isinstance(exc, ConnectionResetError):
                         broken_off()
                     raise
+                if hello:
+                    dst.sendall(before)
+                    again(hello)
+                    last_progress = time.monotonic()
+                    if opening is not None:
+                        opening = b""           # the client's verdict is yet to come
+                    again = None
+                    if not chunk:
+                        continue
+                elif len(chunk) > before_hello(chunk):
+                    again = None                # it would have come now
                 if not chunk:
                     # Also reached when the other thread met the reset first
                     # and shut both sides down.
@@ -371,6 +385,19 @@ def _read_client_hello(client, data):
     return data
 
 
+def _another_hello(client, data):
+    """(what comes before it, the ClientHello, what comes after it) if the
+    client's answer to the site, which starts with `data`, is one."""
+    start = before_hello(data)
+    if data[start:start + 1] != b"\x16":
+        return b"", b"", data
+    answer = _read_client_hello(client, data[start:])
+    if not is_client_hello(answer):
+        return b"", b"", data[:start] + answer
+    size = _first_record_size(answer)
+    return data[:start], answer[:size], answer[size:]
+
+
 def _first_record_size(data):
     return 5 + int.from_bytes(data[3:5], "big") if len(data) >= 5 else 6
 
@@ -396,9 +423,9 @@ def _automatic(client, remote, host, port, frag, log_q, early, connect, track, m
                records):
     """Send the ClientHello each way in turn until the site answers.
 
-    Returns (remote, start, answered, broke) to relay, or Nones when nothing
-    got through. A reply alone does not show that the site sent it: a filter
-    can answer in its place. So the method is remembered only by `answered`,
+    Returns (remote, start, answered, broke, resend) to relay, or Nones when
+    nothing got through. A reply alone does not show that the site sent it: a
+    filter can answer in its place. So the method is remembered only by `answered`,
     once the client has accepted the site's certificate and the site replied
     again. If the connection breaks before that, `broke` has the next one
     start with another method: this one cannot be repeated for the client.
@@ -408,12 +435,12 @@ def _automatic(client, remote, host, port, frag, log_q, early, connect, track, m
     first to be answered wins. All of them share one time limit.
     """
     if _first_to_speak(client, remote, early) == "remote":
-        return remote, None, None, None
+        return remote, None, None, None, None
     first = _read_client_hello(client, early)
     if not first:
-        return remote, lambda: _shutdown(remote, socket.SHUT_WR), None, None
+        return remote, lambda: _shutdown(remote, socket.SHUT_WR), None, None, None
     if not is_client_hello(first):
-        return remote, lambda: remote.sendall(first), None, None
+        return remote, lambda: remote.sendall(first), None, None, None
     size = _first_record_size(first)
     hello, rest = first[:size], first[size:]
     known = memory.get(host) is not None
@@ -484,7 +511,8 @@ def _automatic(client, remote, host, port, frag, log_q, early, connect, track, m
 
                 records.feed(reply)
                 client.sendall(reply)
-                return sock, None, answered, broke
+                return (sock, None, answered, broke,
+                        lambda hello: send_hello(sock, hello, *method))
             if reply:
                 refusal = sock, reply
             moving_on(tried, "failed")
@@ -495,9 +523,9 @@ def _automatic(client, remote, host, port, frag, log_q, early, connect, track, m
         # Whatever the site said, such as a TLS alert, is the client's to see.
         sock, reply = refusal
         client.sendall(reply)
-        return sock, None, None, None
+        return sock, None, None, None, None
     memory.failed(host)
-    return None, None, None, None
+    return None, None, None, None, None
 
 
 def handle_connect(client, host, port, use_doh, frag, log_q, doh_url=None, fallback=False,
@@ -545,7 +573,7 @@ def handle_connect(client, host, port, use_doh, frag, log_q, doh_url=None, fallb
 
             chosen = None
             try:
-                chosen, start, answered, broke = _automatic(
+                chosen, start, answered, broke, resend = _automatic(
                     client, remote, host, port, frag, log_q, early, connect,
                     track or (lambda sock: None), memory, records)
             finally:
@@ -556,7 +584,7 @@ def handle_connect(client, host, port, use_doh, frag, log_q, doh_url=None, fallb
             remote = chosen
             if remote is not None:
                 relay(client, remote, start, records=records, cut_off=cut_off,
-                      answered=answered, broke=broke)
+                      answered=answered, broke=broke, resend=resend)
             return
 
         def send_first():
@@ -572,7 +600,8 @@ def handle_connect(client, host, port, use_doh, frag, log_q, doh_url=None, fallb
             else:
                 remote.sendall(first)
 
-        relay(client, remote, send_first, records=records, cut_off=cut_off)
+        relay(client, remote, send_first, records=records, cut_off=cut_off,
+              resend=None if plain else lambda hello: send_hello(remote, hello, shape, frag))
     finally:
         if remote is not None:
             try: remote.close()

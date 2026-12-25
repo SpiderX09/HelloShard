@@ -6,6 +6,22 @@ for its history. The Linux application has been rebranded from SNIper to
 HelloShard; saved preferences and proxy recovery files retain their old paths
 to keep existing installations working.
 
+## 2.24.4 — 2026-12-25
+
+### Fixed
+
+- **Some sites stayed blocked with every method.** A few sites, such as
+  Microsoft's sign-in page, ask the browser to send its ClientHello again.
+  HelloShard split only the first one, so a filter could read the site's name in
+  the second. Both are now split, also in **Find What Works** and secure DNS.
+- **Automatic could remember a method too early** for such a site, before the
+  browser had accepted its certificate.
+
+### Changed
+
+- **Less work per connection.** Checking whether a site skips HelloShard is
+  faster, above all with a long list.
+
 ## 2.24.3 — 2026-12-25
 
 ### Security

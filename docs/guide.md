@@ -55,6 +55,8 @@ Each method changes only how the start of a connection is sent. The site receive
 
 With **Automatic**, HelloShard sends each new connection the way it last worked for that site. A site it does not know starts with what works for other addresses of the same site, such as `img.example.org` after `www.example.org`, or else for several other sites on the same network. Otherwise it starts with Name split. If the site resets the connection or answers with anything but the start of a secure connection, HelloShard opens a fresh one and tries the others in turn: Name split, Record split, Small pieces, Record split + pieces. If the site stays silent for a few seconds, the next method starts beside the first, and whichever is answered first is used. Your browser waits a little longer, and sees nothing else.
 
+Some sites ask the browser for a second ClientHello, which names the site again. HelloShard splits that one the same way, with every method.
+
 Sometimes a reply is not the site's: a filter can answer with a certificate of its own, or let the connection begin and cut it at once. Your browser then shows an error, and HelloShard cannot start that connection again on its behalf. It notes that the method led nowhere, says so in Activity, and starts with another one next time, so reload the page. The note lasts ten minutes, or until the network changes, and is never saved. A site whose own certificate is bad causes the same note, which does no harm: your browser still decides whether to trust it.
 
 All methods together get ten seconds. When none is answered in that time, HelloShard gives that site only three seconds for the next minute, or until the network changes, so a dead site does not hold up every page that refers to it.
@@ -325,7 +327,7 @@ When you change interface text in the code, run `python3 packaging/translations.
 ## Making a release
 
 1. Set the new version in `src/helloshard/__init__.py`, `packaging/debian/control`, the README's install steps, `CHANGELOG.md` and the releases in `packaging/io.github.SpiderX09.HelloShard.metainfo.xml`.
-2. Once the change is on `main` and its tests pass, push a tag: `git tag v2.24.3 && git push origin v2.24.3`.
+2. Once the change is on `main` and its tests pass, push a tag: `git tag v2.24.4 && git push origin v2.24.4`.
 
 GitHub then tests it, builds the package and the Flatpak, publishes the release and updates the apt repository. The repository lives in a release named `apt`, a prerelease that is never marked latest, because networks that block GitHub Pages usually still allow GitHub release downloads. A copy also goes to GitHub Pages for 2.2.0, which pointed there. The repository is signed with the key in the `APT_SIGNING_KEY` secret. Its public half is `packaging/apt/helloshard-archive-keyring.asc`, which the package installs, and the release fails if the two do not match.
 

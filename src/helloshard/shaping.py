@@ -83,6 +83,16 @@ def find_sni(record):
     return None
 
 
+def is_client_hello(data):
+    return len(data) > 5 and data[0] == 0x16 and data[1] == 0x03 and data[5] == 0x01
+
+
+def before_hello(data):
+    """How many bytes of ChangeCipherSpec, sent for old middleboxes, come
+    before a ClientHello that a site asked for again."""
+    return 6 if data[:1] == b"\x14" else 0
+
+
 def _cut(data, points):
     points = sorted({p for p in points if 0 < p < len(data)})
     return [data[a:b] for a, b in zip([0] + points, points + [len(data)])]
@@ -170,3 +180,19 @@ def send_hello(sock, record, method, frag, ack_wait=_ACK_WAIT):
     _wait_until_received(sock, ack_wait)
     for piece in _cut(rest, [point - sent for point in _name_cuts(sni, frag)]):
         sock.sendall(piece)
+
+
+def send_handshake(sock, data, method, frag, ack_wait=_ACK_WAIT):
+    """Send whole TLS records of our own, splitting the ClientHello if they
+    hold one. That can happen twice: a site may ask for another ClientHello
+    (HelloRetryRequest), which names the site again."""
+    start = before_hello(data)
+    if not is_client_hello(data[start:]):
+        sock.sendall(data)
+        return
+    end = start + 5 + int.from_bytes(data[start + 3:start + 5], "big")
+    if start:
+        sock.sendall(data[:start])
+    send_hello(sock, data[start:end], method, frag, ack_wait)
+    if data[end:]:
+        sock.sendall(data[end:])

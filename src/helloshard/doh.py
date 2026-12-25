@@ -10,7 +10,7 @@ import time
 from itertools import zip_longest
 
 from helloshard.config import _DOH_FRAGMENT_SIZE
-from helloshard.shaping import PIECES, send_hello
+from helloshard.shaping import PIECES, send_handshake
 
 _doh_ssl_ctx = ssl.create_default_context()
 try:
@@ -85,11 +85,12 @@ class _Connection:
         self.tls = _doh_ssl_ctx.wrap_bio(self.incoming, self.outgoing,
                                          server_hostname=hostname)
         self.timer = None
-        self.first = True
+        self.greeting = True      # until the handshake is done
         self.sock = _connect(host, port, self.remaining)
         try:
             self.sock.setsockopt(socket.IPPROTO_TCP, socket.TCP_NODELAY, 1)
             self.exchange(self.tls.do_handshake)
+            self.greeting = False
         except BaseException:
             self.sock.close()
             raise
@@ -108,10 +109,9 @@ class _Connection:
         if not data:
             return
         self.sock.settimeout(self.remaining())
-        if self.first:
-            send_hello(self.sock, data, PIECES, _DOH_FRAGMENT_SIZE,
-                       ack_wait=min(1.0, self.remaining()))
-            self.first = False
+        if self.greeting:
+            send_handshake(self.sock, data, PIECES, _DOH_FRAGMENT_SIZE,
+                           ack_wait=min(1.0, self.remaining()))
         else:
             self.sock.sendall(data)
 
