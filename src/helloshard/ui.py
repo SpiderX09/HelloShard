@@ -540,7 +540,9 @@ class Window(Adw.ApplicationWindow):
                 args.append("--turn-on")
             sys.stdout.flush()
             sys.stderr.flush()
-            os.execv(sys.executable, args)
+            # Without the language set at this start, which would outlive a
+            # change back to the system's.
+            os.execve(sys.executable, args, i18n.environment_for_others(os.environ))
 
         if turn_on:
             self.stop(then=again)
@@ -605,12 +607,14 @@ class Window(Adw.ApplicationWindow):
         if len(self.skip_sites) >= skiplist.MAX_SITES:
             self._toast(_("The list is full"))
             return False
-        self._change_skip_sites(self.skip_sites + [site])
+        if not self._change_skip_sites(self.skip_sites + [site]):
+            return False
         self._toast(_("{site} now skips HelloShard").format(site=site))
         return True
 
     def unskip_site(self, site):
-        self._change_skip_sites([s for s in self.skip_sites if s != site])
+        if not self._change_skip_sites([s for s in self.skip_sites if s != site]):
+            return
         toast = Adw.Toast(title=GLib.markup_escape_text(
             _("{site} goes through HelloShard again").format(site=site)),
             button_label=_("Undo"))
@@ -618,14 +622,16 @@ class Window(Adw.ApplicationWindow):
         self.toasts.add_toast(toast)
 
     def _change_skip_sites(self, sites):
+        """False, with a message, if the list could not be saved."""
         try:
             skiplist.save(sites)
         except OSError as exc:
             self._toast(_("Could not save the list: {reason}").format(reason=exc.strerror))
-            return
+            return False
         self.skip_sites = sites
         self._refresh_skip_rows()
         self._apply_skip()
+        return True
 
     def _apply_skip(self):
         """Hand the list to the proxy, and to GNOME while the proxy is on."""
@@ -647,7 +653,7 @@ class Window(Adw.ApplicationWindow):
     def _site_in(entry):
         """The site an Activity entry is about, or None."""
         for pattern in (r"^→\s+(\S+?)(?::\d+)?(?:\s+\(HTTP\))?$", r"^CONNECT\s+(\S+):\d+$",
-                        r"^(\S+): ", r"^Could not reach (\S+)$",
+                        r"^(?!Method: )(\S+): ", r"^Could not reach (\S+)$",
                         r"^No method gets through to (\S+)$"):
             found = re.match(pattern, entry.text.strip())
             if found:
@@ -954,6 +960,8 @@ class Window(Adw.ApplicationWindow):
 
     def find_what_works(self, name=""):
         """The test's window, with a site filled in if one is given."""
+        if self.get_visible_dialog() is not None:
+            return
         site = Adw.EntryRow(title=_("Blocked site, for example example.org"),
                             input_purpose=Gtk.InputPurpose.URL,
                             show_apply_button=False)
@@ -1586,7 +1594,7 @@ class Window(Adw.ApplicationWindow):
             self._sleep_offset = offset
             # The accept loop can fail and end the session on its own thread;
             # this is where the window learns of it.
-            if self.proxy.take_unexpected_stop() and self.state == ON:
+            if self.state == ON and self.proxy.take_unexpected_stop():
                 self._stopped()
                 note = Gio.Notification.new(_("HelloShard stopped unexpectedly"))
                 note.set_body(_("Your previous proxy settings were restored."))

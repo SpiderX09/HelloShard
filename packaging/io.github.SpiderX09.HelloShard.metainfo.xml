@@ -93,6 +93,18 @@
     <control>touch</control>
   </supports>
   <releases>
+    <release version="2.24.1" date="2026-12-25">
+      <description>
+        <p>Fixes from reading the whole program again.</p>
+        <ul>
+          <li>A proxy you set up while HelloShard is on stays on when HelloShard stops</li>
+          <li>Links to site names that cannot exist no longer look like a secure DNS failure</li>
+          <li>Some downloads over plain HTTP are no longer cut short</li>
+          <li>Names such as почта.рф or münchen.de work in Find What Works and in the list of sites that skip HelloShard</li>
+          <li>A notification says why an app could not start through HelloShard</li>
+        </ul>
+      </description>
+    </release>
     <release version="2.24.0" date="2026-12-25">
       <description>
         <p>Safer connections, and an Automatic that gives up on bad methods.</p>

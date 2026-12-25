@@ -39,6 +39,7 @@ _KINDS = (
     ("stopped partway", "connection cut off"),
     ("host does not exist", "site does not exist"),
     ("NXDOMAIN", "site does not exist"),
+    ("not a valid site name", "site does not exist"),
     ("no IPv4/IPv6 address", "site has no address"),
     ("Could not reach", "site unreachable"),
     ("Could not connect", "site unreachable"),

@@ -25,7 +25,7 @@ from helloshard.i18n import _
 
 PREFIX = f"{APP_ID}.Open."
 _HOST = "127.0.0.1"
-_FIELD_CODE = re.compile(r"^%[fFuUdDnNickvm]$")
+_FIELD_CODE = re.compile(r"%([%fFuUdDnNickvm])")
 # Files that sit next to every Chromium or Electron program.
 _CHROMIUM_FILES = ("chrome_100_percent.pak", "v8_context_snapshot.bin",
                    "snapshot_blob.bin", "resources.pak")
@@ -84,9 +84,12 @@ def exec_args(exec_line):
     """An Exec line as a list, without field codes such as %U."""
     args = []
     for arg in shlex.split(exec_line):
-        if _FIELD_CODE.match(arg) or arg in ("@@", "@@u", "@@f"):
-            continue        # @@ markers wrap the field codes Flatpak apps take
-        args.append(arg.replace("%%", "%"))
+        if arg in ("@@", "@@u", "@@f"):
+            continue        # these wrap the field codes Flatpak apps take
+        # A code may also be part of an argument, as in --uri=%u.
+        text = _FIELD_CODE.sub(lambda code: "%" if code[1] == "%" else "", arg)
+        if text or not arg:
+            args.append(text)
     return args
 
 
@@ -194,6 +197,10 @@ def _escape(value):
     return value.replace("\\", "\\\\").replace("\n", " ")
 
 
+def _unescape(value):
+    return value.replace("\\\\", "\\")
+
+
 def write(desktop_id, name, icon, chromium):
     """Add the app's launcher, or rewrite it. Returns its path."""
     path = _launcher_path(desktop_id)
@@ -231,7 +238,7 @@ def _read(path):
         return None
     return Launcher(path, values["X-HelloShard-Opens"],
                     values.get("X-HelloShard-Chromium") == "true",
-                    values.get("X-HelloShard-Name") or values["X-HelloShard-Opens"])
+                    _unescape(values.get("X-HelloShard-Name", "")) or values["X-HelloShard-Opens"])
 
 
 def added():
@@ -353,8 +360,9 @@ def open_app(desktop_id, chromium, wait=15.0, skip=()):
     if port is None:
         try:
             _turn_proxy_on()
-        except GLib.Error as exc:
-            _say(_("{app} was not opened").format(app=name), exc.message)
+        except (GLib.Error, OSError) as exc:
+            _say(_("{app} was not opened").format(app=name),
+                 getattr(exc, "message", str(exc)))
             return 1
         deadline = time.monotonic() + wait
         while (port := running_port()) is None:
@@ -364,12 +372,21 @@ def open_app(desktop_id, chromium, wait=15.0, skip=()):
                        "and start the proxy there to see why."))
                 return 1
             time.sleep(0.2)
-    args = command(info.get_string("Exec") or "", port, chromium, skip)
-    if not args:
+    try:
+        args = command(info.get_string("Exec") or "", port, chromium, skip)
+        if not exec_args(info.get_string("Exec") or ""):
+            raise ValueError
+    except ValueError:
+        _say(_("{app} was not opened").format(app=name),
+             _("Its entry in the apps menu has no usable command."))
         return 1
     workdir = info.get_string("Path") or None
     from helloshard.i18n import environment_for_others
     env = {**environment_for_others(os.environ), **environment(port, skip)}
-    subprocess.Popen(args, env=env, cwd=workdir,
-                     start_new_session=True, stdin=subprocess.DEVNULL)
+    try:
+        subprocess.Popen(args, env=env, cwd=workdir,
+                         start_new_session=True, stdin=subprocess.DEVNULL)
+    except OSError as exc:
+        _say(_("{app} was not opened").format(app=name), str(exc))
+        return 1
     return 0

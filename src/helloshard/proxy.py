@@ -61,6 +61,7 @@ def _enable_keepalive(sock):
 _CONNECT_DELAY = 0.25
 _MAX_PENDING_CONNECTS = 3
 _ENCRYPTED_ALERT = 19       # level, description, record type and a 16-byte tag
+_REUSE_WAIT = 1.0            # how long a reply may pause once the client asked for more
 _CUT_SOON = 3.0             # a site that hangs up later was only left unused
 _lookup_slots = threading.BoundedSemaphore(8)
 
@@ -227,7 +228,8 @@ def relay(client, remote, first=None, limit=None, records=None, cut_off=None,
     The remote is read from the start, because some protocols (SSH, SMTP)
     speak server-first. `first`, if given, sends the client's opening bytes.
     `limit`, if given, is how many more client bytes belong to this request;
-    anything past it ends the connection rather than reach the wrong server.
+    anything past it never reaches the server, which may be the wrong one, and
+    the connection ends once the reply is through.
     `cut_off()` is called once if the remote, followed by `records`, falls
     silent or breaks off in the middle of a TLS record. A connection the
     client has already left says nothing about the site.
@@ -243,13 +245,14 @@ def relay(client, remote, first=None, limit=None, records=None, cut_off=None,
     upload_done = threading.Event()
     download_done = threading.Event()
     last_progress = 0.0
+    replied = False
 
     def abort():
         _shutdown(client)
         _shutdown(remote)
 
     def pump(src, dst, done, peer_done, start=None, limit=None, records=None):
-        nonlocal last_progress
+        nonlocal last_progress, replied
         upload = src is client
         told = records is None
         heard = upload or answered is None
@@ -311,11 +314,19 @@ def relay(client, remote, first=None, limit=None, records=None, cut_off=None,
                     if len(chunk) > limit:
                         if limit:
                             dst.sendall(chunk[:limit])
+                        asked = time.monotonic()
+                        # A server that closes after its reply, as asked, ends
+                        # this. One that does not is hung up on.
+                        while not peer_done.wait(0.1):
+                            idle = time.monotonic() - max(asked, last_progress)
+                            if idle >= (_REUSE_WAIT if replied else HALF_CLOSE_TIMEOUT):
+                                break
                         abort()
                         return
                     limit -= len(chunk)
                 dst.sendall(chunk)
                 last_progress = time.monotonic()
+                replied = replied or not upload
         except (OSError, ValueError):
             # A broken side must release the other one too, or its thread and
             # connection slot would stay blocked.
@@ -608,7 +619,7 @@ def _split_host_port(authority, default_port):
     the bracketed form.
     """
     # User information and URL suffixes do not belong in a proxy authority.
-    if any(c in authority for c in "@/?#"):
+    if any(c in authority for c in "@/?#") or not authority.isprintable():
         return None
     if authority.startswith("["):
         end = authority.find("]")
@@ -670,8 +681,9 @@ def _close_after_response(headers):
 
 def _body_length(headers):
     """Request body size in bytes, or None when it cannot be known up front
-    (chunked bodies, protocol upgrades, conflicting or malformed lengths)."""
-    length = 0
+    (chunked bodies, protocol upgrades, malformed lengths). Raises ValueError
+    for lengths that contradict each other."""
+    length = None
     for line in headers.partition(b"\r\n\r\n")[0].split(b"\r\n"):
         name, _, value = line.partition(b":")
         name = name.strip().lower()
@@ -680,8 +692,10 @@ def _body_length(headers):
         if name == b"content-length":
             if not value.strip().isdigit():
                 return None
+            if length not in (None, int(value)):
+                raise ValueError("Conflicting Content-Length")
             length = int(value)
-    return length
+    return length or 0
 
 
 def handle_http(client, method, url, headers, use_doh, log_q, doh_url=None, fallback=False,
@@ -696,7 +710,13 @@ def handle_http(client, method, url, headers, use_doh, log_q, doh_url=None, fall
     plain = skip is not None and skip(host)
 
     headers = _close_after_response(_strip_hop_by_hop(headers))
-    limit = _body_length(headers)
+    try:
+        limit = _body_length(headers)
+    except ValueError:
+        # Servers disagree on which one counts, so none is passed on.
+        try: client.sendall(b"HTTP/1.1 400 Bad Request\r\nContent-Length: 0\r\nConnection: close\r\n\r\n")
+        except OSError: pass
+        return
     if limit is not None:
         block, sep, body = headers.partition(b"\r\n\r\n")
         headers = block + sep + body[:limit]
@@ -719,7 +739,8 @@ def handle_http(client, method, url, headers, use_doh, log_q, doh_url=None, fall
         if track is not None:
             track(remote)
         try:
-            remote.sendall(f"{method} {path} {version}\r\n".encode() + headers)
+            remote.sendall(f"{method} {path} {version}\r\n".encode(errors="surrogateescape")
+                           + headers)
         except OSError as e:
             log_q.put(("DEBUG", f"initial send failed for {host}:{port}: {e}"))
             return
@@ -796,8 +817,9 @@ def handle_client(client, use_doh, frag, log_q, listen_port=None, doh_url=None, 
             use_doh = False
         hb, _, body = raw.partition(b"\r\n\r\n")
         lines = hb.split(b"\r\n")
-        parts = lines[0].decode(errors="replace").split(" ", 2)
-        if len(parts) < 2 or not parts[0] or not parts[1]:
+        parts = lines[0].decode(errors="surrogateescape").split(" ", 2)
+        if (len(parts) < 2 or not parts[0] or not parts[1]
+                or not (parts[0].isascii() and parts[0].isprintable())):
             client.sendall(b"HTTP/1.1 400 Bad Request\r\nContent-Length: 0\r\nConnection: close\r\n\r\n")
             return
         method, url = parts[0], parts[1]
@@ -817,7 +839,8 @@ def handle_client(client, use_doh, frag, log_q, listen_port=None, doh_url=None, 
             if _is_own_port(host, port, listen_port):
                 _refuse_loop(client, log_q)
                 return
-            log_q.put(("INFO", f"CONNECT  {host}:{port}"))
+            shown = f"[{host}]" if ":" in host else host
+            log_q.put(("INFO", f"CONNECT  {shown}:{port}"))
             handle_connect(client, host, port, use_doh, frag, log_q,
                            doh_url=doh_url, fallback=fallback, early=body, track=track,
                            shape=shape, memory=memory, skip=skip)

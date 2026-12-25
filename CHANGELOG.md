@@ -6,6 +6,32 @@ for its history. The Linux application has been rebranded from SNIper to
 HelloShard; saved preferences and proxy recovery files retain their old paths
 to keep existing installations working.
 
+## 2.24.1 — 2026-12-25
+
+### Fixed
+
+- **A proxy you set up while HelloShard is on** was switched off when HelloShard
+  stopped. It now stays on.
+- **"Secure DNS cannot be reached"** could appear for no reason: links to site
+  names that cannot exist counted as failed lookups.
+- **Downloads over plain HTTP** were cut short when an app sent its next request
+  before the first reply had finished. Addresses with unusual characters now
+  reach the site unchanged.
+- **Names such as почта.рф or münchen.de** were refused by Find What Works and
+  by the list of sites that skip HelloShard. That list now also takes an
+  address with `?` or `#` straight after the name.
+- **Language.** Going back to "Same as the system" and pressing Restart Now kept
+  the old language.
+- **An app that cannot start** through HelloShard failed silently. A
+  notification now says why. Launchers with an option such as `--uri=%u` no
+  longer pass that text on to the app.
+- **Activity** offered to skip a site called "method", and could shorten an
+  IPv6 address when adding it to the list.
+- A site was reported as added to the list even when it could not be saved.
+- Pressing Ctrl+T several times opened several Find What Works windows.
+- A proxy that failed while starting could be shown as on.
+- The source launcher did not work from a folder with a space in its name.
+
 ## 2.24.0 — 2026-12-25
 
 ### Security

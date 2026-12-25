@@ -124,7 +124,7 @@ It follows your desktop's language rather than HelloShard's Language setting. It
 
 Sites in **Settings → Sites That Skip HelloShard** open directly, as if HelloShard were off. Use it for a site that does not work through HelloShard, or one you would rather reach directly, such as your bank. You can also add a site from **Activity**: open the menu beside one of its connections and choose **Skip HelloShard for …**.
 
-Enter a site name, such as `mybank.com`, which covers its subdomains too, an IP address, or a network such as `192.168.1.0/24`. **Local network**, on by default, covers devices nearby: names ending in `.local`, `.lan` or `.home.arpa`, and private addresses.
+Enter a site name, such as `mybank.com` or `почта.рф`, which covers its subdomains too, an IP address, or a network such as `192.168.1.0/24`. Names in other alphabets are shown in the form browsers use, which starts with `xn--`. **Local network**, on by default, covers devices nearby: names ending in `.local`, `.lan` or `.home.arpa`, and private addresses.
 
 While the proxy is on, HelloShard adds the list to GNOME's own proxy exceptions, next to any already there, and changes them at once when you edit the list. Turning the proxy off puts back what was there, unless another app changed it meanwhile; HelloShard then leaves it alone. Apps opened through HelloShard get the list as `no_proxy`, and Chromium-based ones also as `--proxy-bypass-list`. A listed site that reaches HelloShard anyway, from a program that ignores these exceptions, is passed on without splitting.
 
@@ -210,7 +210,7 @@ sudo apt -o Acquire::https::Proxy=http://127.0.0.1:8881 install --only-upgrade h
 
 ## What it changes on your computer
 
-While on, HelloShard sets your user's GNOME HTTP and HTTPS proxy to its own address, empties the FTP and SOCKS proxy, and adds its exceptions to GNOME's list of hosts that skip the proxy. It empties those two because it serves neither, and because GNOME's manual proxy mode would otherwise send some traffic, such as Firefox's WebSockets, to whatever proxy another program left there. It first records the old values, and later puts back each one that nothing else has changed since. That happens when you turn it off, quit, or log out.
+While on, HelloShard sets your user's GNOME HTTP and HTTPS proxy to its own address, empties the FTP and SOCKS proxy, and adds its exceptions to GNOME's list of hosts that skip the proxy. It empties those two because it serves neither, and because GNOME's manual proxy mode would otherwise send some traffic, such as Firefox's WebSockets, to whatever proxy another program left there. It first records the old values. When you turn it off, quit, or log out, it puts back each one that nothing else has changed since. A different proxy that you set up in GNOME's settings meanwhile stays on.
 
 While the proxy is on, a helper waits for HelloShard to exit. If the app crashes, the helper tries to restore your previous settings immediately. It needs no administrator privileges and makes no network requests. On a clean stop it exits after restoration.
 
@@ -325,7 +325,7 @@ When you change interface text in the code, run `python3 packaging/translations.
 ## Making a release
 
 1. Set the new version in `src/helloshard/__init__.py`, `packaging/debian/control`, the README's install steps, `CHANGELOG.md` and the releases in `packaging/io.github.SpiderX09.HelloShard.metainfo.xml`.
-2. Once the change is on `main` and its tests pass, push a tag: `git tag v2.24.0 && git push origin v2.24.0`.
+2. Once the change is on `main` and its tests pass, push a tag: `git tag v2.24.1 && git push origin v2.24.1`.
 
 GitHub then tests it, builds the package and the Flatpak, publishes the release and updates the apt repository. The repository lives in a release named `apt`, a prerelease that is never marked latest, because networks that block GitHub Pages usually still allow GitHub release downloads. A copy also goes to GitHub Pages for 2.2.0, which pointed there. The repository is signed with the key in the `APT_SIGNING_KEY` secret. Its public half is `packaging/apt/helloshard-archive-keyring.asc`, which the package installs, and the release fails if the two do not match.
 
