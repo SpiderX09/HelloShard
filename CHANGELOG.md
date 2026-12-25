@@ -6,6 +6,17 @@ for its history. The Linux application has been rebranded from SNIper to
 HelloShard; saved preferences and proxy recovery files retain their old paths
 to keep existing installations working.
 
+## 2.24.5 — 2026-12-25
+
+### Privacy
+
+- Temporary use of network DNS for Wi-Fi sign-in now ends on detected wake
+  or after ten minutes, even if a secure DNS check is slow. If you still
+  need to sign in after waking, open **Sign In to Wi-Fi…** again.
+- HelloShard checks the network before using this permission, including
+  when Automatic retries a connection. A retry could previously keep
+  using ordinary DNS after sign-in ended.
+
 ## 2.24.4 — 2026-12-25
 
 ### Fixed

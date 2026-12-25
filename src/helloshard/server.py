@@ -323,12 +323,13 @@ class ProxyServer:
         """Let go of connections made through a network that is gone, so apps
         open new ones now instead of waiting for replies that cannot come."""
         network = networks.current()        # "" while it cannot be told
-        if self.signing_in and network:
-            if self._sign_in_network and network != self._sign_in_network:
-                self.end_sign_in()
-            self._sign_in_network = network
-        elif network and network != self._sign_in_network:
-            self._sign_in = None                # it says nothing about this one
+        with self._lock:
+            if self.signing_in and network:
+                if self._sign_in_network and network != self._sign_in_network:
+                    self.end_sign_in()
+                self._sign_in_network = network
+            elif network and network != self._sign_in_network:
+                self._sign_in = None            # it says nothing about this one
         learned.shared().forget_failures()
         ended = self._conns.close_stranded()
         if ended:
@@ -340,6 +341,27 @@ class ProxyServer:
         """True while names are looked up with the network's own DNS."""
         sign_in = self._sign_in
         return sign_in is not None and sign_in.active
+
+    def _network_dns_allowed(self):
+        """A new request can beat the desktop's network-change signal."""
+        sign_in = self._sign_in
+        if sign_in is None or not sign_in.active:
+            return False
+        network = networks.current()
+        # The first request can also be the first time a router is visible.
+        with self._lock:
+            if sign_in is not self._sign_in:
+                return False
+            if not self._sign_in_network:
+                self._sign_in_network = network
+            expected = self._sign_in_network
+        if expected and network != expected:
+            # A missing route or ARP entry can be temporary. Withhold
+            # permission until we know whether this is still the same router.
+            if network:
+                sign_in.end()
+            return False
+        return sign_in.active
 
     @property
     def signed_in(self):
@@ -444,7 +466,7 @@ class ProxyServer:
                               listen_port=self.port, doh_url=doh_url,
                               fallback=fallback, shape=method,
                               track=track, skip=self.skips,
-                              network_dns=lambda: self.signing_in)
+                              network_dns=self._network_dns_allowed)
             finally:
                 conns.discard(*mine)
                 conns.finished(client)

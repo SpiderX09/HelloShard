@@ -1538,8 +1538,8 @@ class Window(Adw.ApplicationWindow):
             heading=_("Turn off secure DNS to sign in?"),
             body=_("The sign-in page of a Wi-Fi network usually cannot open over "
                    "secure DNS. Until you are online, the network can see which "
-                   "sites your apps look up. Secure DNS then turns back on by "
-                   "itself, after ten minutes at the latest."))
+                   "sites your apps look up. Secure DNS turns back on when you sign "
+                   "in, when your computer wakes up or after ten minutes, whichever comes first."))
         dialog.add_response("cancel", _("_Cancel"))
         dialog.add_response("open", _("_Open Sign-In Page"))
         dialog.set_response_appearance("open", Adw.ResponseAppearance.SUGGESTED)

@@ -160,7 +160,9 @@ Hotels, cafés and trains often show a sign-in page before they let you online. 
 
 When your desktop notices such a network, HelloShard says so in its window, or with a notification. Choose **Sign In…**, then **Open Sign-In Page**. HelloShard then uses the network's own DNS and opens the page in your browser.
 
-**DNS privacy.** During the sign-in, the network can read and alter every lookup that goes through HelloShard, not only the one for its page. HelloShard never starts this without asking, because a network could claim to need a sign-in just to see your lookups. It tries secure DNS every few seconds and turns it back on once it works, once your desktop reports that you are online, when you join another network, or after ten minutes. **Turn On Now** does so at once. Nothing else changes: connections still go through HelloShard, and your DNS settings stay as they are.
+**DNS privacy.** During the sign-in, the network can read and alter every lookup that goes through HelloShard, not only the one for its page. HelloShard never starts this without asking, because a network could claim to need a sign-in just to see your lookups. If secure DNS is blocked, HelloShard checks it every few seconds. The temporary permission ends when secure DNS starts working, your desktop reports that you are online, HelloShard detects a different network or a wake from sleep, or ten minutes pass. **Turn On Now** ends it immediately. This restores your usual DNS settings for new lookups, including connection retries. It cannot recall queries already sent.
+
+If the computer sleeps during sign-in, choose **Sign In to Wi-Fi…** again after waking. While a previously identified router is unavailable, HelloShard uses your usual DNS settings. Some networks cannot be identified reliably. If you switch networks during sign-in, choose **Turn On Now** before switching.
 
 If nothing is offered, your desktop may not check for sign-in pages. Choose **Sign In to Wi-Fi…** in the main menu instead. The page it opens is `http://neverssl.com`, a site made for this, which the network replaces with its own. HelloShard itself never contacts that site. To notice that secure DNS works again, it looks up `example.com`.
 
@@ -327,7 +329,7 @@ When you change interface text in the code, run `python3 packaging/translations.
 ## Making a release
 
 1. Set the new version in `src/helloshard/__init__.py`, `packaging/debian/control`, the README's install steps, `CHANGELOG.md` and the releases in `packaging/io.github.SpiderX09.HelloShard.metainfo.xml`.
-2. Once the change is on `main` and its tests pass, push a tag: `git tag v2.24.4 && git push origin v2.24.4`.
+2. Once the change is on `main` and its tests pass, push a tag: `git tag v2.24.5 && git push origin v2.24.5`.
 
 GitHub then tests it, builds the package and the Flatpak, publishes the release and updates the apt repository. The repository lives in a release named `apt`, a prerelease that is never marked latest, because networks that block GitHub Pages usually still allow GitHub release downloads. A copy also goes to GitHub Pages for 2.2.0, which pointed there. The repository is signed with the key in the `APT_SIGNING_KEY` secret. Its public half is `packaging/apt/helloshard-archive-keyring.asc`, which the package installs, and the release fails if the two do not match.
 

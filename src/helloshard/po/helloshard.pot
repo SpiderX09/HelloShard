@@ -48,19 +48,19 @@ msgstr ""
 msgid "Turns the proxy on at login if you chose that, and otherwise puts back proxy settings after a crash"
 msgstr ""
 
-#: src/helloshard/dns.py:693
+#: src/helloshard/dns.py:709
 msgid "The address cannot contain spaces"
 msgstr ""
 
-#: src/helloshard/dns.py:697
+#: src/helloshard/dns.py:713
 msgid "Use an https:// address, for example https://dns.nextdns.io/PROFILE_ID"
 msgstr ""
 
-#: src/helloshard/dns.py:702
+#: src/helloshard/dns.py:718
 msgid "The address has an invalid port"
 msgstr ""
 
-#: src/helloshard/dns.py:706
+#: src/helloshard/dns.py:722
 msgid "The address can only use plain ASCII characters"
 msgstr ""
 
@@ -1027,7 +1027,7 @@ msgid "Turn off secure DNS to sign in?"
 msgstr ""
 
 #: src/helloshard/ui.py:1539
-msgid "The sign-in page of a Wi-Fi network usually cannot open over secure DNS. Until you are online, the network can see which sites your apps look up. Secure DNS then turns back on by itself, after ten minutes at the latest."
+msgid "The sign-in page of a Wi-Fi network usually cannot open over secure DNS. Until you are online, the network can see which sites your apps look up. Secure DNS turns back on when you sign in, when your computer wakes up or after ten minutes, whichever comes first."
 msgstr ""
 
 #: src/helloshard/ui.py:1543

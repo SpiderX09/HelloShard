@@ -91,8 +91,12 @@ def _start_ipv6(host, url, log_q, deadline, private_ok):
 
 
 def connect_remote(host, port, use_doh, log_q, doh_url=None, fallback=False, timeout=None,
-                   private_ok=False):
+                   private_ok=False, network_dns=None):
     """Stagger TCP attempts within one deadline. Only the winner carries data."""
+    # Automatic can retry long after the first connection. Check temporary
+    # Wi-Fi sign-in permission for each lookup, including retries.
+    if use_doh and network_dns is not None and network_dns():
+        use_doh = False
     ips, need_v6 = dns.connection_targets(host, use_doh, log_q, doh_url, fallback,
                                           private_ok)
     deadline = time.monotonic() + (CONNECT_TIMEOUT if timeout is None else timeout)
@@ -530,7 +534,7 @@ def _automatic(client, remote, host, port, frag, log_q, early, connect, track, m
 
 def handle_connect(client, host, port, use_doh, frag, log_q, doh_url=None, fallback=False,
                    shape=PIECES,
-                   early=b"", track=None, memory=None, skip=None):
+                   early=b"", track=None, memory=None, skip=None, network_dns=None):
     remote = None
     # A site on the skip list that still came here: pass it on unsplit.
     plain = skip is not None and skip(host)
@@ -539,7 +543,7 @@ def handle_connect(client, host, port, use_doh, frag, log_q, doh_url=None, fallb
     try:
         try:
             remote = connect_remote(host, port, use_doh, log_q, doh_url=doh_url,
-                                    fallback=fallback, private_ok=plain)
+                                    fallback=fallback, private_ok=plain, network_dns=network_dns)
         except Exception as e:
             _log_failure(log_q, host, port, e)
             try: client.sendall(_BAD_GATEWAY)
@@ -567,7 +571,7 @@ def handle_connect(client, host, port, use_doh, frag, log_q, doh_url=None, fallb
             def connect(timeout):
                 sock = connect_remote(host, port, use_doh, log_q, doh_url=doh_url,
                                       fallback=fallback, timeout=timeout,
-                                      private_ok=plain)
+                                      private_ok=plain, network_dns=network_dns)
                 opened.append(sock)
                 return sock
 
@@ -728,7 +732,7 @@ def _body_length(headers):
 
 
 def handle_http(client, method, url, headers, use_doh, log_q, doh_url=None, fallback=False,
-                version="HTTP/1.1", track=None, skip=None):
+                version="HTTP/1.1", track=None, skip=None, network_dns=None):
     target = _http_target(url)
     if target is None:
         log_q.put(("ERROR", "Bad port in URL: invalid request target"))
@@ -755,7 +759,7 @@ def handle_http(client, method, url, headers, use_doh, log_q, doh_url=None, fall
     try:
         try:
             remote = connect_remote(host, port, use_doh, log_q, doh_url=doh_url,
-                                    fallback=fallback, private_ok=plain)
+                                    fallback=fallback, private_ok=plain, network_dns=network_dns)
         except Exception as e:
             # Surface an unreachable/unresolvable target as a defined 502,
             # exactly as the CONNECT path does — never a silent client drop.
@@ -842,8 +846,6 @@ def handle_client(client, use_doh, frag, log_q, listen_port=None, doh_url=None, 
                     pass
                 return
         client.settimeout(None)
-        if network_dns is not None and network_dns():
-            use_doh = False
         hb, _, body = raw.partition(b"\r\n\r\n")
         lines = hb.split(b"\r\n")
         parts = lines[0].decode(errors="surrogateescape").split(" ", 2)
@@ -872,7 +874,7 @@ def handle_client(client, use_doh, frag, log_q, listen_port=None, doh_url=None, 
             log_q.put(("INFO", f"CONNECT  {shown}:{port}"))
             handle_connect(client, host, port, use_doh, frag, log_q,
                            doh_url=doh_url, fallback=fallback, early=body, track=track,
-                           shape=shape, memory=memory, skip=skip)
+                           shape=shape, memory=memory, skip=skip, network_dns=network_dns)
         else:
             target = _http_target(url)
             if target is None:
@@ -888,7 +890,8 @@ def handle_client(client, use_doh, frag, log_q, listen_port=None, doh_url=None, 
                 authority += f":{port}"
             log_q.put(("INFO", f"{method}  http://{authority}"))
             handle_http(client, method, url, rh + body, use_doh, log_q,
-                        doh_url=doh_url, fallback=fallback, version=version, track=track, skip=skip)
+                        doh_url=doh_url, fallback=fallback, version=version, track=track,
+                        skip=skip, network_dns=network_dns)
     except Exception as e:
         log_q.put(("DEBUG", f"handle_client: {e}"))
     finally:

@@ -49,19 +49,19 @@ msgstr "В пункте меню приложений нет подходяще�
 msgid "Turns the proxy on at login if you chose that, and otherwise puts back proxy settings after a crash"
 msgstr "Включает прокси при входе в систему, если вы это выбрали, а иначе восстанавливает настройки прокси после сбоя"
 
-#: src/helloshard/dns.py:693
+#: src/helloshard/dns.py:709
 msgid "The address cannot contain spaces"
 msgstr "Адрес не может содержать пробелы"
 
-#: src/helloshard/dns.py:697
+#: src/helloshard/dns.py:713
 msgid "Use an https:// address, for example https://dns.nextdns.io/PROFILE_ID"
 msgstr "Используйте адрес https://, например https://dns.nextdns.io/PROFILE_ID"
 
-#: src/helloshard/dns.py:702
+#: src/helloshard/dns.py:718
 msgid "The address has an invalid port"
 msgstr "В адресе указан недопустимый порт"
 
-#: src/helloshard/dns.py:706
+#: src/helloshard/dns.py:722
 msgid "The address can only use plain ASCII characters"
 msgstr "Адрес может содержать только символы ASCII"
 
@@ -1030,8 +1030,8 @@ msgid "Turn off secure DNS to sign in?"
 msgstr "Выключить защищённый DNS для входа?"
 
 #: src/helloshard/ui.py:1539
-msgid "The sign-in page of a Wi-Fi network usually cannot open over secure DNS. Until you are online, the network can see which sites your apps look up. Secure DNS then turns back on by itself, after ten minutes at the latest."
-msgstr "Страница входа в сеть Wi-Fi обычно не открывается через защищённый DNS. Пока вы не подключитесь к интернету, сеть видит, адреса каких сайтов запрашивают ваши приложения. Затем защищённый DNS включится сам, самое позднее через десять минут."
+msgid "The sign-in page of a Wi-Fi network usually cannot open over secure DNS. Until you are online, the network can see which sites your apps look up. Secure DNS turns back on when you sign in, when your computer wakes up or after ten minutes, whichever comes first."
+msgstr "Страница входа в сеть Wi-Fi обычно не открывается через защищённый DNS. Пока вы не подключитесь к интернету, сеть видит, адреса каких сайтов запрашивают ваши приложения. Защищённый DNS снова включится после входа в сеть или выхода компьютера из спящего режима, но не позднее чем через десять минут."
 
 #: src/helloshard/ui.py:1543
 #: src/helloshard/ui.py:1785

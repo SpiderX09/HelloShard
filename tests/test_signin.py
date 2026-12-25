@@ -204,3 +204,83 @@ def test_a_connection_opened_early_uses_secure_dns_afterwards(hotel):
         spare.sendall(b"GET http://portal.test/ HTTP/1.1\r\nHost: portal.test\r\n\r\n")
         assert b" 502 " in spare.recv(1024)
     assert not system_lookups
+
+
+@pytest.mark.parametrize("seconds, outcome", [(5, signin.ENDED), (601, signin.TIMED_OUT)])
+def test_wake_before_desktop_notification(hotel, monkeypatch, seconds, outcome):
+    server, get, _online, _place, lookups = hotel
+    clock = signin._boottime
+    server.begin_sign_in()
+    assert get()[0] == 200
+    lookups.clear()
+    # Only BOOTTIME advances during suspend. The first request after wake
+    # can beat both the GUI tick and the background DNS probe.
+    monkeypatch.setattr(signin, "_boottime", lambda: clock() + seconds)
+    assert get()[0] == 502
+    assert not lookups and server._sign_in.outcome == outcome
+    server.begin_sign_in()                 # fresh permission still works
+    assert get()[0] == 200
+
+
+def test_deadline_during_slow_probe(hotel, monkeypatch):
+    server, get, _online, _place, lookups = hotel
+    started, release = threading.Event(), threading.Event()
+
+    def probe(url):
+        started.set()
+        release.wait(5)
+        return True
+
+    monkeypatch.setattr(server_module, "secure_dns_works", probe)
+    monkeypatch.setattr(signin, "_boottime", lambda: 100)
+    server.begin_sign_in(expected=False)
+    try:
+        assert started.wait(5)
+        monkeypatch.setattr(signin, "_boottime", lambda: 100 + signin.LIMIT)
+        assert get()[0] == 502
+        assert not lookups and server._sign_in.outcome == signin.TIMED_OUT
+    finally:
+        release.set()
+
+
+def test_router_change_before_desktop_notification(hotel):
+    server, get, _online, place, lookups = hotel
+    place[0] = ""
+    server.begin_sign_in()
+    place[0] = "hotel"
+    assert get()[0] == 200
+    lookups.clear()
+    place[0] = ""
+    assert get()[0] == 502 and not lookups
+    place[0] = "hotel"
+    assert get()[0] == 200
+    lookups.clear()
+    place[0] = "airport"
+    assert get()[0] == 502
+    assert not lookups and not server.signing_in
+
+
+def test_automatic_retry_after_sign_in_uses_secure_dns(hotel, monkeypatch):
+    from helloshard import proxy, shaping
+
+    server, _get, _online, _place, lookups = hotel
+    results = []
+
+    def retry(client, remote, host, port, frag, log, early, connect, *args):
+        server.end_sign_in()
+        try:
+            connect(1)
+        except OSError:
+            results.append("secure DNS unavailable")
+        return (None,) * 5
+
+    monkeypatch.setattr(proxy, "_automatic", retry)
+    server.begin_sign_in()
+    with socket.create_server(("127.0.0.1", 0)) as listener:
+        client, peer = socket.socketpair()
+        with client, peer:
+            peer.sendall(b"CONNECT portal.test:%d HTTP/1.1\r\n\r\n" % listener.getsockname()[1])
+            proxy.handle_client(client, True, 2, server.log_q, shape=shaping.AUTO,
+                                network_dns=server._network_dns_allowed)
+    assert results == ["secure DNS unavailable"]
+    assert lookups == ["portal.test"]  # only the initial connection

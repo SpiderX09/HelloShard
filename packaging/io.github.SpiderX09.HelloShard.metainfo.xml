@@ -93,6 +93,11 @@
     <control>touch</control>
   </supports>
   <releases>
+    <release version="2.24.5" date="2026-12-25">
+      <description>
+        <p>Wi-Fi sign-in now restores your usual DNS settings on wake. Connection retries also check whether sign-in permission has expired.</p>
+      </description>
+    </release>
     <release version="2.24.4" date="2026-12-25">
       <description>
         <p>A fix for sites that stayed blocked.</p>
