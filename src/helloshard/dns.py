@@ -820,6 +820,20 @@ def _doh_lookup(hostname, qtype_name, qtype_num, log_q, deadline=None,
     return _DNS_TRANSPORT_FAIL, None
 
 
+class _NoLog:
+    def put(self, _event):
+        pass
+
+
+def secure_dns_works(custom_doh_url=None):
+    """Whether secure DNS answers now. The answer comes over verified TLS, so a
+    network that intercepts connections cannot fake it."""
+    outcome, _data = _doh_lookup(
+        "example.com", "A", _DNS_TYPE_A, _NoLog(), optional=True,
+        deadline=time.monotonic() + RESOLVE_BUDGET, custom_doh_url=custom_doh_url)
+    return outcome != _DNS_TRANSPORT_FAIL
+
+
 def resolve_doh(hostname, use_doh, log_q, custom_doh_url=None,
                 allow_fallback=False):
     """Resolve `hostname` to a single reachable IP for an outbound connection.

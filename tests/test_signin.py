@@ -1,0 +1,204 @@
+"""Signing in to a network that blocks secure DNS until then."""
+import http.client
+import socket
+import threading
+import time
+from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
+
+import pytest
+
+import helloshard.server as server_module
+from helloshard import dns, signin
+from helloshard.server import ProxyServer
+
+
+def run(works, expected=True, limit=5.0):
+    outcomes, done = [], threading.Event()
+
+    def finished(outcome):
+        outcomes.append(outcome)
+        done.set()
+
+    sign_in = signin.SignIn(works, finished, expected, limit=limit, every=0.02)
+    sign_in.start()
+    return sign_in, outcomes, done
+
+
+def test_ends_once_secure_dns_answers():
+    answers = iter([False, False, True])
+    sign_in, outcomes, done = run(lambda: next(answers))
+    assert sign_in.active
+    assert done.wait(5)
+    assert outcomes == [signin.ONLINE] and not sign_in.active
+    sign_in.end()
+    assert outcomes == [signin.ONLINE]
+
+
+def test_never_lasts_beyond_its_limit():
+    for works in (lambda: False, lambda: True):
+        _sign_in, outcomes, done = run(works, limit=0.2)
+        assert done.wait(5)
+        assert outcomes == [signin.TIMED_OUT]
+
+
+def test_ends_at_once_where_there_is_nothing_to_sign_in_to():
+    _sign_in, outcomes, done = run(lambda: True, expected=False)
+    assert done.wait(5)
+    assert outcomes == [signin.ONLINE]
+
+
+def test_secure_dns_open_before_the_sign_in_does_not_end_it():
+    sign_in, outcomes, _done = run(lambda: True)
+    time.sleep(0.2)
+    assert sign_in.active and not outcomes
+    sign_in.end()
+    assert outcomes == [signin.ENDED]
+
+
+@pytest.mark.parametrize("outcome, works", [
+    (dns._DNS_OK, True), (dns._DNS_NXDOMAIN, True), (dns._DNS_TRANSPORT_FAIL, False)])
+def test_check_of_secure_dns(monkeypatch, outcome, works):
+    dns.clear_caches()
+    monkeypatch.setattr(dns, "_doh_lookup", lambda *a, **k: (outcome, None))
+    assert dns.secure_dns_works() is works
+    assert dns.secure_dns_failures() == 0
+
+
+@pytest.fixture
+def hotel(monkeypatch):
+    """A session on a network whose own DNS sends every name to its sign-in
+    page, and where secure DNS works once `online` is set."""
+    class Portal(BaseHTTPRequestHandler):
+        def do_GET(self):
+            body = b"Welcome to the hotel"
+            self.send_response(200)
+            self.send_header("Content-Length", str(len(body)))
+            self.end_headers()
+            self.wfile.write(body)
+
+        def log_message(self, *args):
+            pass
+
+    online, place = threading.Event(), ["hotel"]
+    system_lookups = []
+    real = socket.getaddrinfo
+
+    def network_dns(host, port, *args, **kwargs):
+        if host.endswith(".test"):
+            system_lookups.append(host)
+            host = "127.0.0.1"
+        return real(host, port, *args, **kwargs)
+
+    def secure(*args, **kwargs):
+        if online.is_set():
+            return dns._DNS_NXDOMAIN, 60
+        return dns._DNS_TRANSPORT_FAIL, None
+
+    monkeypatch.setattr(socket, "getaddrinfo", network_dns)
+    monkeypatch.setattr(dns, "_doh_lookup", secure)
+    monkeypatch.setattr(signin, "CHECK_EVERY", 0.05)
+    monkeypatch.setattr(server_module, "proxy_enable", lambda addr, skip=(): None)
+    monkeypatch.setattr(server_module, "proxy_restore", lambda: "restored")
+    monkeypatch.setattr(server_module.networks, "current", lambda: place[0])
+    with ThreadingHTTPServer(("127.0.0.1", 0), Portal) as portal:
+        threading.Thread(target=portal.serve_forever, daemon=True).start()
+        server = ProxyServer()
+        server.start(0, 2, True)
+
+        def get():
+            link = http.client.HTTPConnection("127.0.0.1", server.port, timeout=10)
+            link.request("GET", f"http://portal.test:{portal.server_port}/")
+            reply = link.getresponse()
+            result = reply.status, reply.read()
+            link.close()
+            return result
+
+        try:
+            yield server, get, online, place, system_lookups
+        finally:
+            server.stop()
+            portal.shutdown()
+            dns.clear_caches()
+
+
+def wait_until_over(server):
+    deadline = time.monotonic() + 5
+    while server.signing_in and time.monotonic() < deadline:
+        time.sleep(0.01)
+    assert not server.signing_in
+
+
+def test_sign_in_page_opens_only_while_signing_in(hotel):
+    server, get, online, _place, system_lookups = hotel
+    assert get()[0] == 502
+    assert not system_lookups, "ordinary DNS must not be used unasked"
+    server.begin_sign_in()
+    assert get() == (200, b"Welcome to the hotel")
+    online.set()
+    wait_until_over(server)
+    assert server.signed_in
+    before = len(system_lookups)
+    assert get()[0] == 502                  # secure DNS decides again
+    assert len(system_lookups) == before
+    assert ("INFO", "You are online. Secure DNS is back on.") in [
+        event for event, _count in server.log_q.drain(100)[1]]
+
+
+def test_another_network_ends_the_sign_in(hotel):
+    server, get, _online, place, _lookups = hotel
+    server.begin_sign_in()
+    server.network_changed()
+    place[0] = ""                           # between two networks
+    server.network_changed()
+    assert server.signing_in
+    place[0] = "home"
+    server.network_changed()
+    assert not server.signing_in and not server.signed_in
+    assert get()[0] == 502
+
+
+def test_a_finished_sign_in_counts_only_for_its_network(hotel):
+    server, _get, online, place, _lookups = hotel
+    server.begin_sign_in()
+    online.set()
+    wait_until_over(server)
+    server.network_changed()
+    assert server.signed_in
+    place[0] = "airport"
+    server.network_changed()
+    assert not server.signed_in
+
+
+def test_a_router_that_shows_up_late_is_the_same_network(hotel):
+    server, _get, _online, place, _lookups = hotel
+    place[0] = ""
+    server.begin_sign_in()
+    place[0] = "hotel"
+    server.network_changed()
+    assert server.signing_in
+
+
+def test_stop_ends_the_sign_in_and_the_next_session_is_secure(hotel):
+    server, get, _online, _place, system_lookups = hotel
+    server.begin_sign_in()
+    server.stop()
+    assert not server.signing_in
+    server.begin_sign_in()                  # no session, nothing to do
+    assert not server.signing_in
+    server.start(0, 2, True)
+    assert get()[0] == 502
+    assert not system_lookups
+
+
+def test_a_connection_opened_early_uses_secure_dns_afterwards(hotel):
+    """Browsers open spare connections before they have anything to ask."""
+    server, _get, _online, _place, system_lookups = hotel
+    server.begin_sign_in()
+    with socket.create_connection(("127.0.0.1", server.port), timeout=10) as spare:
+        deadline = time.monotonic() + 5
+        while server.connections[0] < 1 and time.monotonic() < deadline:
+            time.sleep(0.01)
+        server.end_sign_in()
+        spare.sendall(b"GET http://portal.test/ HTTP/1.1\r\nHost: portal.test\r\n\r\n")
+        assert b" 502 " in spare.recv(1024)
+    assert not system_lookups

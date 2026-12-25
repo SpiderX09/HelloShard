@@ -6,6 +6,21 @@ for its history. The Linux application has been rebranded from SNIper to
 HelloShard; saved preferences and proxy recovery files retain their old paths
 to keep existing installations working.
 
+## Unreleased
+
+### Added
+
+- **Wi-Fi sign-in pages.** The sign-in page of a hotel or café could not open
+  while the proxy was on, because such networks block secure DNS until you have
+  signed in. HelloShard now notices these networks and offers to open the page.
+  After you agree, it uses the network's own DNS until secure DNS works again,
+  for ten minutes at most. **Sign In to Wi-Fi…** in the main menu does the same
+  where the desktop does not report such networks.
+
+### Changed
+
+- On such a network, HelloShard no longer suggests changing your DNS settings.
+
 ## 2.22.1 — 2026-12-24
 
 ### Fixed
