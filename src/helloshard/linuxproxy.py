@@ -324,15 +324,25 @@ def _restore_locked():
     if data is None:
         return "already"
     original, applied = data["original"], data["applied"]
+    live = {ident: _get(*ident.split("|")) for schema, key in _TOUCH
+            if (ident := f"{schema}|{key}") in original}
+    # A proxy someone else set up while HelloShard was on stays whole, as host
+    # and port belong together. It also stays in use, which takes manual mode,
+    # but not half a proxy: that could leave the user offline.
+    theirs = {ident.split("|")[0] for ident, value in live.items()
+              if ident.split("|")[0] != _ROOT
+              and value not in (original[ident], applied[ident])}
+    in_use = any(live[f"{schema}|host"] != "''" and live[f"{schema}|port"] != "0"
+                 for schema in theirs)
     changed = False
     for schema, key in _TOUCH:
         ident = f"{schema}|{key}"
         if ident not in original:
             continue  # older records predate this key
-        live = _get(schema, key)
-        if live == original[ident]:
+        now = live[ident]
+        if now == original[ident] or schema in theirs or (in_use and key == "mode"):
             continue
-        if live == applied[ident] or (ident == _IGNORE and live == data.get("pending_ignore")):
+        if now == applied[ident] or (ident == _IGNORE and now == data.get("pending_ignore")):
             _set_checked(schema, key, original[ident])
             changed = True
     _BASELINE.unlink(missing_ok=True)

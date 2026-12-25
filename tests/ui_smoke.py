@@ -560,8 +560,22 @@ def steps():
     assert w._site_in(ui.LogEntry("WARNING", "news.example: Name split failed, "
                                              "trying Record split")) == "news.example"
     assert w._site_in(ui.LogEntry("OK", "Started — listening on port 1")) is None
+    assert w._site_in(ui.LogEntry("INFO", "Method: Name split")) is None
+    assert w._site_in(ui.LogEntry("CONN", "→  [2001:db8::5:6]")) == "2001:db8::5:6"
+    # A list that cannot be saved is not reported as saved.
+    save, toast, said = ui.skiplist.save, w._toast, []
+
+    def full_disk(_sites):
+        raise OSError(28, "No space left on device")
+    ui.skiplist.save, w._toast = full_disk, lambda text, seconds=4: said.append(text)
+    assert not w.skip_site("example.org") and len(said) == 1
+    assert w.skip_sites == ["mybank.example"]
+    ui.skiplist.save, w._toast = save, toast
     w.lookup_action("test-site").activate(GLib.Variant("s", "news.example"))
     yield from until(lambda: dialogs() is not None)
+    assert find_widget(dialogs(), ui.Adw.EntryRow).get_text() == "news.example"
+    w.lookup_action("find-what-works").activate(None)       # no second one on top
+    yield 100
     assert find_widget(dialogs(), ui.Adw.EntryRow).get_text() == "news.example"
     yield 350                   # as above, for Adwaita 1.5
     dialogs().force_close()
@@ -636,6 +650,13 @@ def steps():
     assert w.settings["method"] == ui.shaping.AUTO
     w._copy_diagnostics()
 
+    # A proxy that dies while it is still starting is noticed once it is on.
+    w.state = ui.STARTING
+    w.proxy._unexpected_stop.set()
+    w._tick()
+    assert w.proxy.take_unexpected_stop()
+    w.state = ui.ON
+
     w._on_toggle()
     yield from until(lambda: w.state == ui.OFF)
     assert mode() == "'none'"
@@ -644,7 +665,7 @@ def steps():
     # Language: the choice is saved, and Restart Now opens HelloShard again,
     # with the proxy back on if it was on.
     restarted = []
-    ui.os.execv = lambda path, args: restarted.append(args)
+    ui.os.execve = lambda path, args, env: restarted.append((args, env))
     codes = w.languages
     other = "de" if ui.i18n.chosen_language() != "de" and _("Settings") != "Einstellungen" \
         else "ru"
@@ -660,7 +681,9 @@ def steps():
     w.restart_app()
     yield from until(lambda: restarted)
     assert w.state == ui.OFF and mode() == "'none'"
-    assert restarted[0][-1] == "--turn-on"
+    assert restarted[0][0][-1] == "--turn-on"
+    # The language of this run is not handed on: it would outlive the choice.
+    assert ui.i18n._WAS not in restarted[0][1]
     w.set_language.set_selected(0)
     assert not w.language_note.get_visible()
     assert ui.i18n.chosen_language() == ""

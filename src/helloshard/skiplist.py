@@ -12,6 +12,7 @@ import json
 import os
 import re
 import tempfile
+import unicodedata
 
 # GNOME's own defaults, always kept.
 LOOPBACK = ("localhost", "127.0.0.0/8", "::1")
@@ -29,13 +30,27 @@ def _default_path():
     return CONFIG_DIR / "skip-sites.json"
 
 
+def ascii_name(name):
+    """A name in the form browsers and DNS use: 'почта.рф' becomes
+    'xn--80a1acny.xn--p1ai'. Anything that cannot be a name is left as it is."""
+    if name.isascii():
+        return name
+    labels = re.split("[.\u3002]", unicodedata.normalize("NFKC", name).lower())
+    if not all(c == "-" or unicodedata.category(c)[0] in "LMN"
+               for label in labels for c in label):
+        return name
+    return ".".join(label if label.isascii()
+                    else "xn--" + label.encode("punycode").decode("ascii")
+                    for label in labels)
+
+
 def clean(text):
     """A list entry from what someone typed or pasted, or None: a site name
     (which covers its subdomains too), an IP address or a network."""
     text = (text or "").strip().lower()
     if "://" in text:
         text = text.split("://", 1)[1]
-    text = text.split("/", 1)[0] if not _looks_like_network(text) else text
+    text = re.split("[/?#]", text, maxsplit=1)[0] if not _looks_like_network(text) else text
     text = text.rsplit("@", 1)[-1]
     if text.startswith("*."):
         text = text[2:]
@@ -57,6 +72,7 @@ def clean(text):
         if network.num_addresses == 1:
             return str(network.network_address)
         return str(network)
+    text = ascii_name(text)
     return text if _HOSTNAME.match(text) else None
 
 

@@ -213,6 +213,16 @@ def _hosts_names():
     return names
 
 
+def _check_name(hostname):
+    """Refuse what cannot be a DNS name. Asking for it would fail at every
+    server, which must not count as secure DNS being blocked."""
+    name = hostname.removesuffix(".")
+    if (not name.isascii() or len(name) > 253
+            or any(not 1 <= len(label) <= 63 for label in name.split("."))):
+        raise socket.gaierror(getattr(socket, "EAI_NONAME", -2),
+                              f"{hostname} is not a valid site name")
+
+
 def _is_local_name(hostname):
     name = hostname.rstrip(".").lower()
     return "." not in name or name.endswith(_LOCAL_SUFFIXES)
@@ -882,6 +892,7 @@ def resolve_doh(hostname, use_doh, log_q, custom_doh_url=None,
     """
     if _is_ip(hostname):
         return hostname
+    _check_name(hostname)
     listed = _hosts_names().get(hostname.rstrip(".").lower())
     if use_doh:
         if listed is not None:
@@ -1135,6 +1146,7 @@ def connection_targets(host, secure, log_q, url, fallback, private_ok=False):
     `private_ok` lets a public name lead to a device on this network."""
     if _is_ip(host):
         return (host,), False
+    _check_name(host)
     listed = _hosts_names().get(host.rstrip(".").lower())
     if secure and listed:
         _refuse_blocked(host, listed)

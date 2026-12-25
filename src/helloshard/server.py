@@ -25,7 +25,7 @@ from helloshard import learned, networks, signin, skiplist
 _TRANSIENT_ERRNO = frozenset(
     getattr(errno, name) for name in (
         "EINTR", "EMFILE", "ENFILE", "ENOBUFS",
-        "ECONNABORTED", "ECONNRESET", "EAGAIN", "EWOULDBLOCK")
+        "ENOMEM", "EPROTO", "ECONNABORTED", "ECONNRESET", "EAGAIN", "EWOULDBLOCK")
     if hasattr(errno, name))
 
 # How long transient errors may follow one another, with no successful accept

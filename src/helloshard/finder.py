@@ -20,6 +20,7 @@ from urllib.parse import urljoin, urlsplit
 from helloshard.dns import USER_AGENT, resolve_doh
 from helloshard.i18n import _
 from helloshard.records import Records
+from helloshard.skiplist import ascii_name
 from helloshard.shaping import PIECES, RECORDS, RECORDS_PIECES, SPLIT_NAME, describe, send_hello
 
 DIRECT = -1          # configured DNS, no splitting
@@ -71,6 +72,7 @@ def clean_site(text):
     site = re.sub(r"^[a-z][a-z0-9+.-]*://", "", site)
     site = re.split(r"[/?#]", site, maxsplit=1)[0].rsplit("@", 1)[-1]
     site = re.sub(r":443$", "", site).rstrip(".")
+    site = ascii_name(site)
     return site if _HOSTNAME.fullmatch(site) else None
 
 
