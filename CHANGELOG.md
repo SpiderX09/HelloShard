@@ -6,6 +6,16 @@ for its history. The Linux application has been rebranded from SNIper to
 HelloShard; saved preferences and proxy recovery files retain their old paths
 to keep existing installations working.
 
+## 2.24.3 — 2026-12-25
+
+### Security
+
+- **Sites could reach Tailscale devices and your own public address.** HelloShard
+  refuses a site name that points into your network, but missed the addresses
+  Tailscale and some internet providers use (`100.64.0.0/10`), and your
+  computer's own public address. If you open your own device or server by such a
+  name, add it to **Sites that skip HelloShard**.
+
 ## 2.24.2 — 2026-12-25
 
 ### Security

@@ -97,6 +97,7 @@ def hotel(monkeypatch):
     monkeypatch.setattr(socket, "getaddrinfo", network_dns)
     monkeypatch.setattr(dns, "_doh_lookup", secure)
     monkeypatch.setattr(dns, "_LOOPBACK", ())       # the portal is on this computer
+    monkeypatch.setattr(dns, "_is_this_computer", lambda ip: False)
     monkeypatch.setattr(signin, "CHECK_EVERY", 0.05)
     monkeypatch.setattr(server_module, "proxy_enable", lambda addr, skip=(): None)
     monkeypatch.setattr(server_module, "proxy_restore", lambda: "restored")
