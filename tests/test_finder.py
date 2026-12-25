@@ -607,3 +607,32 @@ def test_late_failure_does_not_hide_certificate_rejection():
     invalid = finder.Attempt(finder.DIRECT, 0, False, 0.1, finder.INTERCEPTED, stage="tls")
     late = finder.Attempt(shaping.RECORDS, 2, False, 8, finder.TIMEOUT, stage="http")
     assert finder.verdict([invalid, late]) == ("intercepted", None)
+
+
+def test_switch_during_automatic_keeps_transfer_without_learning(certificate, tmp_path, monkeypatch):
+    memory = learned.Learned(tmp_path / "learned.json")
+    gate = _filter(_site(certificate), joins_records=False)
+    send = proxy.send_hello
+
+    def switch(*args):
+        memory.forget_failures()
+        return send(*args)
+
+    monkeypatch.setattr(proxy, "send_hello", switch)
+    assert _through_proxy(certificate, gate, memory)
+    assert len(memory) == 0
+
+
+def test_site_test_stops_after_network_change(monkeypatch):
+    current = [True]
+
+    def resolve(*args, **kwargs):
+        current[0] = False
+        return "192.0.2.1"
+
+    def unexpected(*args, **kwargs):
+        pytest.fail("a stale test must not start more requests")
+
+    monkeypatch.setattr(finder, "attempt", unexpected)
+    with pytest.raises(finder.NetworkChanged):
+        finder.find(SITE, resolve=resolve, ordinary=unexpected, current=lambda: current[0])

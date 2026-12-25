@@ -16,7 +16,7 @@ from concurrent.futures import Future
 from contextvars import ContextVar
 from urllib.parse import urlsplit
 
-from helloshard import __version__
+from helloshard import __version__, networks
 from helloshard.doh import close_idle, get as _fragmented_https_get
 from helloshard.i18n import _
 from helloshard.config import (
@@ -50,6 +50,7 @@ USER_AGENT = "Mozilla/5.0 HelloShard/" + __version__
 _dns_cache: "OrderedDict[object, tuple[str | tuple[str, ...], float]]" = OrderedDict()
 _dns_lock = threading.Lock()
 _network = 0
+_sleep_offset = networks.suspended_seconds()
 # Carry the network on which a shared lookup began through all fallback paths.
 _lookup_network = ContextVar("lookup_network", default=None)
 
@@ -117,10 +118,14 @@ def _neg_cache_put(hostname, reason, ttl):
 _doh_retry_at: "dict[str, tuple[float, float, bool]]" = {}
 
 
-def clear_caches():
+def clear_caches(*, resume_only=False):
     """Start a new network generation on startup, route changes and resume."""
-    global _doh_failures, _network
+    global _doh_failures, _network, _sleep_offset
     with _dns_lock:
+        offset = networks.suspended_seconds()
+        if resume_only and offset - _sleep_offset <= 1:
+            return
+        _sleep_offset = offset
         _network += 1
         close_idle()
         _family_state.clear()
@@ -938,10 +943,18 @@ def _resolve_shared(hostname, use_doh, log_q, custom_doh_url,
                                                custom_doh_url, allow_fallback))
 
 
+def _check_resume():
+    # Workers can resume before the main loop. Recheck under the cache lock
+    # so simultaneous requests after wake invalidate the old answers once.
+    if networks.suspended_seconds() - _sleep_offset > 1:
+        clear_caches(resume_only=True)
+
+
 def _shared(key, lookup):
     # A new request must never wait for DNS on an obsolete network. Retry
     # interrupted lookups once, sharing work with requests on the new link.
     for _attempt in range(2):
+        _check_resume()
         with _dns_lock:
             network = _network
             scoped = (network, key)
@@ -962,9 +975,11 @@ def _shared(key, lookup):
         try:
             result = pending.result()
         except OSError:
+            _check_resume()
             if network == _network:
                 raise
         else:
+            _check_resume()
             if network == _network:
                 return result
     raise socket.gaierror(socket.EAI_AGAIN, "Network changed during DNS lookup")

@@ -312,16 +312,28 @@ def _ordinary_address(site):
     return socket.getaddrinfo(site, 443, type=socket.SOCK_STREAM)[0][4][0]
 
 
+class NetworkChanged(Exception):
+    """A comparison across different connections has no useful verdict."""
+
+
 def find(site, use_doh=True, doh_url=None, fallback=False, report=None,
-         port=443, context=None, resolve=resolve_doh, ordinary=_ordinary_address):
+         port=443, context=None, resolve=resolve_doh, ordinary=_ordinary_address,
+         current=None):
     """Try every candidate, starting them one shortly after another, and
     return the attempts, in candidates() order. `report(attempt)` is called from worker threads as each finishes.
-    Raises OSError when the site's address cannot be found."""
+    Raises OSError for address failures or NetworkChanged if the test is stale."""
+    def check_network():
+        if current is not None and not current():
+            raise NetworkChanged()
+
+    check_network()
     address = resolve(site, use_doh, queue.Queue(), custom_doh_url=doh_url or None,
                       allow_fallback=fallback)
+    check_network()
     tries = candidates(use_doh)
 
     def look_up(host, method):
+        check_network()
         if method == ORDINARY:
             return ordinary(host)
         if host == site:
@@ -336,7 +348,9 @@ def find(site, use_doh=True, doh_url=None, fallback=False, report=None,
         """attempt(), but no sooner than SPACING after the one before."""
         nonlocal next_start
         with turn:
+            check_network()
             time.sleep(max(0, next_start - time.monotonic()))
+            check_network()
             next_start = time.monotonic() + SPACING
         return attempt(*args, **kwargs)
 
@@ -359,13 +373,22 @@ def find(site, use_doh=True, doh_url=None, fallback=False, report=None,
 
     results = [None] * len(tries)
 
-    def run(index, method, frag):
+    def probe(method, frag):
         try:
             where = look_up(site, method)
         except OSError:
-            results[index] = Attempt(method, frag, False, 0.0, DNS, stage="dns")
-        else:
-            results[index] = follow(spaced(site, method, frag, where, port, context), where)
+            return Attempt(method, frag, False, 0.0, DNS, stage="dns")
+        return follow(spaced(site, method, frag, where, port, context), where)
+
+    interrupted = threading.Event()
+
+    def run(index, method, frag):
+        try:
+            results[index] = probe(method, frag)
+            check_network()
+        except NetworkChanged:
+            interrupted.set()
+            return
         if report is not None:
             report(results[index])
 
@@ -375,6 +398,9 @@ def find(site, use_doh=True, doh_url=None, fallback=False, report=None,
         thread.start()
     for thread in threads:
         thread.join()
+    check_network()
+    if interrupted.is_set():
+        raise NetworkChanged()
     return results
 
 

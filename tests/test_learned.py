@@ -200,7 +200,7 @@ def test_the_network_is_not_read_for_every_connection(monkeypatch):
     reads = []
     monkeypatch.setattr(networks, "_read", lambda: reads.append(1) or names[len(reads) - 1])
     clock = [100.0]
-    monkeypatch.setattr(networks.time, "monotonic", lambda: clock[0])
+    monkeypatch.setattr(networks.time, "clock_gettime", lambda clock_id: clock[0])
     assert networks.current() == "one"
     assert [networks.recent() for _ in range(5)] == ["one"] * 5
     assert networks.current() == "two"          # the desktop said it changed
@@ -219,3 +219,44 @@ def test_an_unknown_network_has_no_name_even_after_a_known_one(tmp_path):
     assert memory._here() == "" and home
     where[0] = "home"
     assert memory._here() == home
+
+
+@pytest.mark.parametrize("transition", ["switch", "return", "wake", "forget"])
+def test_delayed_results_cannot_change_new_session(tmp_path, monkeypatch, transition):
+    location, offset = ["home"], [0]
+    monkeypatch.setattr(networks, "suspended_seconds", lambda: offset[0])
+    memory = learned.Learned(tmp_path / "m.json", lambda: location[0])
+    old = memory.snapshot()
+    if transition == "switch":
+        location[0] = "work"
+    elif transition == "return":
+        memory.forget_failures()     # a reconnect can use the same router
+    elif transition == "wake":
+        offset[0] = 30
+    else:
+        memory.forget_all()
+    assert not memory.current(old)
+    assert memory.worked("a.org", shaping.RECORDS, 2, old) is None
+    assert memory.get("a.org") is None and not memory.path.exists()
+    assert memory.rejected("a.org", shaping.SPLIT_NAME, 2, old) is None
+    assert memory.order("a.org", 2)[0][0] == shaping.SPLIT_NAME
+    memory.failed("a.org", old)
+    assert not memory.failed_lately("a.org")
+    assert memory.worked("a.org", shaping.RECORDS, 2, memory.snapshot())
+
+
+@pytest.mark.parametrize("wake", [True, False])
+def test_previous_failures_do_not_shorten_first_attempt_after_transition(tmp_path, monkeypatch, wake):
+    location, offset = ["home"], [0]
+    monkeypatch.setattr(networks, "suspended_seconds", lambda: offset[0])
+    memory = learned.Learned(tmp_path / "m.json", lambda: location[0])
+    memory.failed("slow.test")
+    memory.rejected("fast.test", shaping.SPLIT_NAME, 2)
+    assert memory.failed_lately("slow.test")
+    assert memory.order("fast.test", 2)[0][0] != shaping.SPLIT_NAME
+    if wake:
+        offset[0] = 30
+    else:
+        location[0] = "work"
+    assert not memory.failed_lately("slow.test")
+    assert memory.order("fast.test", 2)[0][0] == shaping.SPLIT_NAME

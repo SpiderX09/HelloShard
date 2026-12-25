@@ -12,20 +12,25 @@ _RECENT = 1.0           # seconds an answer may serve every new connection
 _last = ("", float("-inf"))
 
 
+def suspended_seconds():
+    """Linux BOOTTIME counts suspend, MONOTONIC does not. Works in Flatpak."""
+    return time.clock_gettime(time.CLOCK_BOOTTIME) - time.monotonic()
+
+
 def current():
     """Something that stays the same on one network and differs on another: the
     router's hardware address, or the interface where there is none, as with
     mobile data and VPNs. "" when it cannot be told."""
     global _last
     name = _read()
-    _last = (name, time.monotonic())
+    _last = (name, time.clock_gettime(time.CLOCK_BOOTTIME))
     return name
 
 
 def recent():
     """current(), without reading the system's tables for every connection."""
     name, read_at = _last
-    return name if time.monotonic() - read_at < _RECENT else current()
+    return name if time.clock_gettime(time.CLOCK_BOOTTIME) - read_at < _RECENT else current()
 
 
 def _read():

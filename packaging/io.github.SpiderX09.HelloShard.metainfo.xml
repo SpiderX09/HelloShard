@@ -93,6 +93,11 @@
     <control>touch</control>
   </supports>
   <releases>
+    <release version="2.25.0" date="2026-12-25">
+      <description>
+        <p>DNS refreshes on wake. Automatic and Find What Works discard results from a previous network connection.</p>
+      </description>
+    </release>
     <release version="2.24.5" date="2026-12-25">
       <description>
         <p>Wi-Fi sign-in now restores your usual DNS settings on wake. Connection retries also check whether sign-in permission has expired.</p>
