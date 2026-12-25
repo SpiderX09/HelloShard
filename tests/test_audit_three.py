@@ -183,7 +183,7 @@ def _targets(host, secure=True, **kwargs):
 
 @pytest.mark.parametrize("ip", [
     "127.0.0.1", "127.9.9.9", "::1", "10.1.2.3", "172.16.0.1", "192.168.1.1",
-    "169.254.169.254", "fd00::1", "fe80::1", "::ffff:192.168.1.1"])
+    "169.254.169.254", "100.64.0.1", "100.127.255.254", "fd00::1", "fe80::1", "::ffff:192.168.1.1"])
 def test_a_public_name_cannot_lead_to_a_private_address(answers, ip):
     answers["ips"] = (ip,)
     with pytest.raises(dns.PrivateAddress, match="points to a private address"):
@@ -209,9 +209,37 @@ def test_every_way_to_name_this_computer_is_refused(answers, secure):
         dns.ipv6_targets("worse.example", None, queue.Queue(), time.monotonic() + 5)
 
 
+@pytest.mark.parametrize("secure", [True, False])
+@pytest.mark.parametrize("own", ["198.51.100.7", "2001:db8::7"])
+def test_this_computers_own_public_address_is_refused(answers, monkeypatch, own, secure):
+    # Programs that listen on every address answer there too.
+    other = "2001:db8::8" if ":" in own else "198.51.100.8"
+
+    class Probe:
+        def __init__(self, *args): pass
+        def __enter__(self): return self
+        def __exit__(self, *args): pass
+        def connect(self, address): self.peer = address[0]
+        def getsockname(self): return (own, 40000)
+
+    monkeypatch.setattr(dns.socket, "socket", Probe)
+    answers["ips"] = (other, own)
+    assert _targets("evil.example", secure=secure) == (other,)
+    answers["ips"] = (own,)
+    with pytest.raises(dns.PrivateAddress):
+        _targets("worse.example", secure=secure)
+    assert _targets("worse.example", secure=secure, private_ok=True) == (own,)
+
+
+def test_this_computers_addresses_are_told_from_others():
+    assert dns._is_this_computer("127.0.0.1")
+    assert not dns._is_this_computer("192.0.2.55")
+    assert not dns._is_this_computer("2001:db8::55")
+
+
 def test_public_addresses_and_local_names_are_unaffected(answers):
-    answers["ips"] = ("192.168.1.5", "8.8.8.8", "172.32.0.1")
-    assert _targets("mixed.example") == ("8.8.8.8", "172.32.0.1")
+    answers["ips"] = ("192.168.1.5", "8.8.8.8", "172.32.0.1", "100.63.0.1", "100.128.0.1")
+    assert _targets("mixed.example") == ("8.8.8.8", "172.32.0.1", "100.63.0.1", "100.128.0.1")
     assert _targets("nas.lan")[0] == "192.168.1.5"
     assert _targets("dev.example") == ("127.0.0.1",)
     assert _targets("192.168.1.5") == ("192.168.1.5",)

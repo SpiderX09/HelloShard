@@ -269,7 +269,20 @@ _LOOPBACK = tuple(map(ipaddress.ip_network, (
     "127.0.0.0/8", "::1/128", "0.0.0.0/8", "::/128")))
 _PRIVATE = _LOOPBACK + tuple(map(ipaddress.ip_network, (
     "10.0.0.0/8", "172.16.0.0/12", "192.168.0.0/16", "169.254.0.0/16",
+    "100.64.0.0/10",    # Tailscale, and providers that share one address
     "fc00::/7", "fe80::/10")))
+
+
+def _is_this_computer(ip):
+    """True if connecting to `ip` would reach this computer: only then does it
+    pick that same address to call from. Connecting UDP sends nothing."""
+    try:
+        with socket.socket(socket.AF_INET6 if ":" in ip else socket.AF_INET,
+                           socket.SOCK_DGRAM) as probe:
+            probe.connect((ip, 9))
+            return probe.getsockname()[0] == ip
+    except OSError:
+        return False
 
 
 def _public_only(hostname, ips, secure=True):
@@ -286,7 +299,8 @@ def _public_only(hostname, ips, secure=True):
     def is_public(ip):
         address = ipaddress.ip_address(ip.partition("%")[0])
         address = getattr(address, "ipv4_mapped", None) or address
-        return not any(address in network for network in refused)
+        return not (any(address in network for network in refused)
+                    or _is_this_computer(str(address)))
 
     public = tuple(ip for ip in ips if is_public(ip))
     if ips and not public:

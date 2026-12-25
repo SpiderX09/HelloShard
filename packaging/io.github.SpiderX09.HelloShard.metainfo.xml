@@ -93,6 +93,15 @@
     <control>touch</control>
   </supports>
   <releases>
+    <release version="2.24.3" date="2026-12-25" urgency="high">
+      <description>
+        <p>A security fix.</p>
+        <ul>
+          <li>A malicious site could reach devices on a Tailscale network, or programs on your computer through its own public address; both are now refused</li>
+          <li>If you open your own device or server by such a name, add it to Sites that skip HelloShard</li>
+        </ul>
+      </description>
+    </release>
     <release version="2.24.2" date="2026-12-25" urgency="high">
       <description>
         <p>A security fix, and a faster Automatic.</p>
