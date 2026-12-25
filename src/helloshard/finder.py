@@ -21,7 +21,7 @@ from helloshard.dns import USER_AGENT, resolve_doh
 from helloshard.i18n import _
 from helloshard.records import Records
 from helloshard.skiplist import ascii_name
-from helloshard.shaping import PIECES, RECORDS, RECORDS_PIECES, SPLIT_NAME, describe, send_hello
+from helloshard.shaping import PIECES, RECORDS, RECORDS_PIECES, SPLIT_NAME, describe, send_handshake
 
 DIRECT = -1          # configured DNS, no splitting
 ORDINARY = -2        # no splitting, and the network's own DNS: no HelloShard at all
@@ -212,19 +212,15 @@ def attempt(site, method, frag, address, port=443, context=None,
             tls = (context or _context()).wrap_bio(incoming, outgoing, server_hostname=site)
         except (OSError, ValueError):
             return result(False, TLS)
-        first = [True]
 
         def flush():
             data = outgoing.read()
             if not data:
                 return
-            if first[0] and method >= 0:
-                size = 5 + int.from_bytes(data[3:5], "big")
-                send_hello(sock, data[:size], method, frag)
-                sock.sendall(data[size:])
+            if stage == "tls" and method >= 0:
+                send_handshake(sock, data, method, frag)
             else:
                 sock.sendall(data)
-            first[0] = False
 
         def pull():
             nonlocal heard

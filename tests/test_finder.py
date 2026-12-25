@@ -90,10 +90,13 @@ def certificate(tmp_path_factory):
     return folder
 
 
-def _site(certificate, name=SITE, port=0, status=200):
-    """A tiny HTTPS site. Returns its port."""
+def _site(certificate, name=SITE, port=0, status=200, asks_again=False):
+    """A tiny HTTPS site. Returns its port. If it `asks_again`, clients have to
+    send a second ClientHello, as it does not take the key they offer first."""
     context = ssl.create_default_context(ssl.Purpose.CLIENT_AUTH)
     context.load_cert_chain(certificate / f"{name}.pem", certificate / f"{name}.key")
+    if asks_again:
+        context.set_ecdh_curve("secp384r1")
     listener = socket.create_server(("127.0.0.1", port))
 
     def serve(raw):
@@ -117,7 +120,8 @@ def _filter(upstream, joins_records, address="127.0.0.1", port=0, silent=False):
     """A filter in front of `upstream` that resets any connection whose
     ClientHello shows the blocked name: in a single TLS record, or, when
     `joins_records`, anywhere in the handshake; when `silent`, it drops the
-    connection without a word instead. Returns its port."""
+    connection without a word instead. A later ClientHello that shows the name
+    in one record is reset too. Returns its port."""
     listener = socket.create_server((address, port))
 
     def reset(sock):
@@ -127,9 +131,13 @@ def _filter(upstream, joins_records, address="127.0.0.1", port=0, silent=False):
         sock.setsockopt(socket.SOL_SOCKET, socket.SO_LINGER, struct.pack("ii", 1, 0))
         sock.close()
 
-    def pump(src, dst):
+    def pump(src, dst, watch=False):
+        seen = b""
         try:
             while data := src.recv(65536):
+                seen = (seen + data)[-4096:] if watch else b""
+                if SITE.encode() in seen:
+                    return reset(src)
                 dst.sendall(data)
         except OSError:
             pass
@@ -160,7 +168,7 @@ def _filter(upstream, joins_records, address="127.0.0.1", port=0, silent=False):
         server = socket.create_connection(("127.0.0.1", upstream))
         server.sendall(client_bytes.pop(client) + stream)
         threading.Thread(target=pump, args=(server, client), daemon=True).start()
-        pump(client, server)
+        pump(client, server, watch=True)
 
     client_bytes = {}
     held = []
@@ -301,14 +309,15 @@ def test_the_proxy_uses_the_chosen_method(certificate):
         assert passed is should_pass, shaping.METHODS[method][0]
 
 
-def _through_proxy(certificate, port, memory, log=None):
-    """One HTTPS request through HelloShard set to Automatic. True if it worked."""
+def _through_proxy(certificate, port, memory, log=None, shape=shaping.AUTO):
+    """One HTTPS request through HelloShard, set to Automatic unless `shape`
+    says otherwise. True if it worked."""
     listener = socket.create_server(("127.0.0.1", 0))
     log = log if log is not None else queue.Queue()
 
     def serve():
         client, _ = listener.accept()
-        proxy.handle_client(client, False, 2, log, shape=shaping.AUTO, memory=memory)
+        proxy.handle_client(client, False, 2, log, shape=shape, memory=memory)
 
     threading.Thread(target=serve, daemon=True).start()
     raw = socket.create_connection(listener.getsockname())
@@ -349,6 +358,71 @@ def test_automatic_finds_and_remembers_the_way_past_a_record_filter(certificate,
     assert not [m for m in _messages(log) if m[0] == "WARNING"]
     # Kept across restarts.
     assert learned.Learned(tmp_path / "learned.json").get("127.0.0.1") == (shaping.RECORDS, 0)
+
+
+def test_a_site_that_asks_for_a_second_client_hello_gets_past_a_filter(certificate, tmp_path):
+    """Its name would otherwise go out whole in the second one."""
+    gate = _filter(_site(certificate, asks_again=True), joins_records=False)
+    by_method = {(a.method, a.frag): a.ok for a in _search(certificate, gate)}
+    assert by_method[shaping.RECORDS, 2] and by_method[shaping.RECORDS_PIECES, 2]
+    assert not by_method[finder.DIRECT, 0]
+
+    memory = learned.Learned(tmp_path / "learned.json")
+    log = queue.Queue()
+    assert _through_proxy(certificate, gate, memory, log)
+    assert memory.get("127.0.0.1") == (shaping.RECORDS, 0)
+    assert not any("no secure" in m[1] for m in _messages(log))
+    assert _through_proxy(certificate, gate, memory, log, shape=shaping.RECORDS)
+
+
+def test_a_second_client_hello_does_not_show_that_a_method_works(certificate, tmp_path):
+    """The site answers it before the browser has seen any certificate."""
+    memory = learned.Learned(tmp_path / "learned.json")
+    worked, rejected = [], []
+    memory.worked = lambda *what: worked.append(what)
+    memory.rejected = lambda *what: rejected.append(what) or True
+    site = _site(certificate, "elsewhere.test", asks_again=True)
+    assert not _through_proxy(certificate, site, memory)
+    time.sleep(0.2)
+    assert not worked and len(rejected) == 1
+
+
+@pytest.mark.parametrize("size", [1, 3, 7, 100, 65536])
+@pytest.mark.parametrize("answer", ["again", "again after a marker", "key exchange", "text"])
+def test_the_clients_answer_arrives_whole_however_it_is_cut_up(answer, size):
+    marker, hello = b"\x14\x03\x03\x00\x01\x01", _client_hello()
+    finished = b"\x17\x03\x03\x00\x35" + b"f" * 53
+    data = {"again": hello + finished, "again after a marker": marker + hello + finished,
+            "key exchange": b"\x16\x03\x03\x00\x05\x10abcd" + marker + finished,
+            "text": b"EHLO example.org\r\n"}[answer]
+    browser, client = socket.socketpair()
+    remote, site = socket.socketpair()
+    again = []
+
+    def resend(record):
+        again.append(record)
+        remote.sendall(record)
+
+    relay = threading.Thread(target=proxy.relay, args=(client, remote),
+                             kwargs={"resend": resend}, daemon=True)
+    with browser, client, remote, site:
+        relay.start()
+        # The marker is a write of its own, or shares one with what follows.
+        pieces = [data[i:i + size] for i in range(0, len(data), size)]
+        if data.startswith(marker) and size < len(marker):
+            pieces = [marker] + [data[i:i + size] for i in range(len(marker), len(data), size)]
+        for piece in pieces:
+            browser.sendall(piece)
+            time.sleep(0.0005)
+        browser.shutdown(socket.SHUT_WR)
+        site.settimeout(5)
+        got = b""
+        while chunk := site.recv(65536):
+            got += chunk
+        site.close()
+        relay.join(5)
+    assert got == data and not relay.is_alive()
+    assert again == ([hello] if answer.startswith("again") else [])
 
 
 def test_automatic_does_not_trust_a_reply_the_browser_rejects(certificate, tmp_path):
