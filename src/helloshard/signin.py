@@ -23,6 +23,10 @@ CHECK_EVERY = 3.0     # seconds between tries of secure DNS
 ONLINE, ENDED, TIMED_OUT, STOPPED = "online", "ended", "timed out", "stopped"
 
 
+def _boottime():
+    return time.clock_gettime(time.CLOCK_BOOTTIME)
+
+
 class SignIn:
     def __init__(self, secure_dns_works, finished, expected=True,
                  limit=None, every=None):
@@ -32,7 +36,11 @@ class SignIn:
         self._works = secure_dns_works
         self._finished = finished
         self._expected = expected
-        self._limit = LIMIT if limit is None else limit
+        # Consent starts now, even if the worker is slow to start. Linux
+        # BOOTTIME includes time asleep, unlike monotonic and Event.wait.
+        now = _boottime()
+        self._deadline = now + (LIMIT if limit is None else limit)
+        self._sleep_offset = now - time.monotonic()
         self._every = CHECK_EVERY if every is None else every
         self.outcome = None
         self._over = threading.Event()
@@ -43,6 +51,15 @@ class SignIn:
 
     @property
     def active(self):
+        # A request can arrive before GNOME reports a resume, or while
+        # the worker is still waiting for a DNS reply. Fail closed here too.
+        if self._over.is_set():
+            return False
+        now = _boottime()
+        if now >= self._deadline:
+            self.end(TIMED_OUT)
+        elif now - time.monotonic() - self._sleep_offset > 1:
+            self.end()
         return not self._over.is_set()
 
     def end(self, outcome=ENDED):
@@ -54,16 +71,22 @@ class SignIn:
         self._finished(outcome)
 
     def _watch(self):
-        deadline = time.monotonic() + self._limit
-        if self._works():
-            if not self._expected:
-                self.end(ONLINE)        # there was nothing to sign in to
+        if not self.active:
+            return
+        already_online = self._works()
+        if not self.active:
+            return
+        if already_online and not self._expected:
+            self.end(ONLINE)        # there was nothing to sign in to
+            return
+        # If secure DNS already worked before sign-in, only the desktop
+        # or the user can tell us it finished. Don't keep probing.
+        while self.active:
+            left = max(0, self._deadline - _boottime())
+            delay = left if already_online else min(self._every, left)
+            if self._over.wait(delay):
                 return
-            # This network lets secure DNS through before the sign-in, so it
-            # cannot tell when that is done. The desktop can, or the user.
-            self._over.wait(deadline - time.monotonic())
-        while not self._over.wait(min(self._every, max(0, deadline - time.monotonic()))):
-            if time.monotonic() >= deadline:
-                self.end(TIMED_OUT)
-            elif self._works():
+            if already_online or not self.active:
+                continue
+            if self._works() and self.active:  # a slow probe can cross the deadline
                 self.end(ONLINE)

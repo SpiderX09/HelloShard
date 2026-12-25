@@ -49,19 +49,19 @@ msgstr "Der Eintrag im App-Menü enthält keinen brauchbaren Befehl."
 msgid "Turns the proxy on at login if you chose that, and otherwise puts back proxy settings after a crash"
 msgstr "Schaltet den Proxy bei der Anmeldung ein, wenn Sie das gewählt haben, und stellt sonst nach einem Absturz die Proxy-Einstellungen wieder her"
 
-#: src/helloshard/dns.py:693
+#: src/helloshard/dns.py:709
 msgid "The address cannot contain spaces"
 msgstr "Die Adresse darf keine Leerzeichen enthalten"
 
-#: src/helloshard/dns.py:697
+#: src/helloshard/dns.py:713
 msgid "Use an https:// address, for example https://dns.nextdns.io/PROFILE_ID"
 msgstr "Verwenden Sie eine https://-Adresse, zum Beispiel https://dns.nextdns.io/PROFILE_ID"
 
-#: src/helloshard/dns.py:702
+#: src/helloshard/dns.py:718
 msgid "The address has an invalid port"
 msgstr "Die Adresse hat einen ungültigen Port"
 
-#: src/helloshard/dns.py:706
+#: src/helloshard/dns.py:722
 msgid "The address can only use plain ASCII characters"
 msgstr "Die Adresse darf nur einfache ASCII-Zeichen enthalten"
 
@@ -1028,8 +1028,8 @@ msgid "Turn off secure DNS to sign in?"
 msgstr "Sicheres DNS für die Anmeldung ausschalten?"
 
 #: src/helloshard/ui.py:1539
-msgid "The sign-in page of a Wi-Fi network usually cannot open over secure DNS. Until you are online, the network can see which sites your apps look up. Secure DNS then turns back on by itself, after ten minutes at the latest."
-msgstr "Die Anmeldeseite eines WLANs lässt sich mit sicherem DNS meist nicht öffnen. Bis Sie online sind, kann das Netzwerk sehen, welche Websites Ihre Apps nachschlagen. Danach schaltet sich sicheres DNS von selbst wieder ein, spätestens nach zehn Minuten."
+msgid "The sign-in page of a Wi-Fi network usually cannot open over secure DNS. Until you are online, the network can see which sites your apps look up. Secure DNS turns back on when you sign in, when your computer wakes up or after ten minutes, whichever comes first."
+msgstr "Die Anmeldeseite eines WLANs lässt sich mit sicherem DNS meist nicht öffnen. Bis Sie online sind, kann das Netzwerk sehen, welche Websites Ihre Apps nachschlagen. Sicheres DNS wird nach der Anmeldung oder beim Aufwachen des Computers wieder eingeschaltet, spätestens aber nach zehn Minuten."
 
 #: src/helloshard/ui.py:1543
 #: src/helloshard/ui.py:1785

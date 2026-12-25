@@ -222,6 +222,18 @@ def steps():
     yield from until(lambda: banner(w) == _("This network wants you to sign in"))
     w.proxy.begin_sign_in(expected=True)
     yield from until(lambda: w._signing_in)
+    # Resume with the same portal still advertised. Require fresh consent
+    # without restarting the proxy or silently reopening the browser.
+    clock = ui.signin._boottime
+    try:
+        ui.signin._boottime = lambda: clock() + 30
+        yield from until(lambda: banner(w) == _("This network wants you to sign in"))
+        assert not w.proxy.signing_in and w.row_dns.get_subtitle() == _("Secure")
+        assert opened == [True] and w.proxy.started_at == session
+    finally:
+        ui.signin._boottime = clock
+    w.proxy.begin_sign_in(expected=True)
+    yield from until(lambda: w._signing_in)
     online.set()                        # secure DNS answers: signed in
     yield from until(lambda: not w._signing_in)
     yield 300                           # the desktop has not noticed yet
