@@ -112,3 +112,47 @@ def test_route_probe_refreshes_after_network_change(monkeypatch):
     assert not dns.ipv6_available()
     dns.clear_caches()
     assert dns.ipv6_available()
+
+
+def test_wake_before_window_tick(monkeypatch):
+    from helloshard import networks
+
+    offset = [0]
+    monkeypatch.setattr(networks, "suspended_seconds", lambda: offset[0])
+    dns.clear_caches()
+    replies = iter(["192.0.2.1", "192.0.2.2"])
+
+    def answer(*args, **kwargs):
+        return dns._DNS_OK, ((next(replies),), 600)
+
+    monkeypatch.setattr(dns, "_doh_lookup", answer)
+    assert dns.resolve_doh("wake.test", True, queue.Queue()) == "192.0.2.1"
+    dns._neg_cache_put("missing.test", "nxdomain", 60)
+    dns._note_doh(False)
+    offset[0] += 60
+    assert dns.resolve_doh("wake.test", True, queue.Queue()) == "192.0.2.2"
+    assert dns._neg_cache_get("missing.test") is None
+    assert dns.secure_dns_failures() == 0
+    dns.clear_caches(resume_only=True)   # delayed UI tick must keep the fresh answer
+    assert dns.resolve_doh("wake.test", True, queue.Queue()) == "192.0.2.2"
+
+
+@pytest.mark.parametrize("failed", [False, True])
+def test_lookup_spanning_sleep_is_retried(monkeypatch, failed):
+    from helloshard import networks
+
+    offset = [0]
+    monkeypatch.setattr(networks, "suspended_seconds", lambda: offset[0])
+    dns.clear_caches()
+
+    def answer(*args, **kwargs):
+        if not offset[0]:
+            offset[0] = 30
+            if failed:
+                return dns._DNS_TRANSPORT_FAIL, None
+            return dns._DNS_OK, (("192.0.2.1",), 600)
+        return dns._DNS_OK, (("192.0.2.2",), 600)
+
+    monkeypatch.setattr(dns, "_doh_lookup", answer)
+    assert dns.resolve_doh("wake.test", True, queue.Queue()) == "192.0.2.2"
+    assert dns.secure_dns_failures() == 0

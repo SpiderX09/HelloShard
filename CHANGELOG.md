@@ -6,6 +6,16 @@ for its history. The Linux application has been rebranded from SNIper to
 HelloShard; saved preferences and proxy recovery files retain their old paths
 to keep existing installations working.
 
+## 2.25.0 — 2026-12-25
+
+- After sleep, the first secure lookup can refresh DNS before the window
+  notices the computer has woken up. Old answers no longer carry over.
+- Automatic ignores late successes and failures from a previous connection.
+  A network switch could previously teach it the wrong method for a site.
+- Find What Works asks you to test again if the connection changes during
+  a test or before you apply a suggested method.
+- Added an isolated test for outages, reconnects and switching from IPv4 to IPv6.
+
 ## 2.24.5 — 2026-12-25
 
 ### Privacy

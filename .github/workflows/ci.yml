@@ -55,7 +55,7 @@ jobs:
       - name: Install tools
         run: |
           sudo apt-get update
-          sudo apt-get install -y --no-install-recommends python3-pytest openssl iproute2
+          sudo apt-get install -y --no-install-recommends python3-pytest python3-gi openssl iproute2
           # The delay these tests need is a kernel module kept in a separate package.
           sudo modprobe sch_netem || {
             sudo apt-get install -y --no-install-recommends "linux-modules-extra-$(uname -r)"
@@ -63,6 +63,8 @@ jobs:
           }
           # Ubuntu's runners keep programs from using user namespaces.
           sudo sysctl -w kernel.apparmor_restrict_unprivileged_userns=0
+      - name: Test reconnects and IPv4 to IPv6 transitions in isolation
+        run: /usr/bin/python3 tests/transitions.py
       - name: Check what really goes over the wire, and simulated filters
         env:
           HELLOSHARD_NEED_NETNS: "1"

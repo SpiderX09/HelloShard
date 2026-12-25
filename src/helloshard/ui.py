@@ -20,7 +20,7 @@ from gi.repository import Adw, Gdk, Gio, GLib, GObject, Gtk, Pango  # noqa: E402
 
 from helloshard import APP_ID, REPOSITORY, __version__  # noqa: E402
 from helloshard import (  # noqa: E402
-    apps, autostart, diagnostics, finder, learned, shaping, signin, skiplist, updates)
+    apps, autostart, diagnostics, finder, learned, networks, shaping, signin, skiplist, updates)
 from helloshard import i18n  # noqa: E402
 from helloshard.i18n import _, ngettext  # noqa: E402
 from helloshard.dns import (  # noqa: E402
@@ -150,7 +150,7 @@ class Window(Adw.ApplicationWindow):
 
         self._watch_system_proxy()
         self._watch_sign_in()
-        self._sleep_offset = self._suspended_seconds()
+        self._sleep_offset = networks.suspended_seconds()
         monitor = Gio.NetworkMonitor.get_default()
         handler = monitor.connect("network-changed", self._network_changed)
         app.connect("shutdown", lambda *_args: monitor.disconnect(handler))
@@ -1039,12 +1039,22 @@ class Window(Adw.ApplicationWindow):
                 detail = self._problem(result)
             row.set_subtitle(detail)
 
+        def interrupted():
+            use.set_visible(False)
+            results.set_visible(False)
+            present_result(_("Connection changed"),
+                           _("Run the test again on your current network."), False)
+
         def finished(search, name, session, attempts, error):
             if not state["open"] or search != state["search"]:
                 return
             test.set_sensitive(True)
             site.set_sensitive(True)
             use.set_visible(False)
+            snapshot = state["snapshot"]
+            if isinstance(error, finder.NetworkChanged) or not learned.shared().current(snapshot):
+                interrupted()
+                return
             if error is not None:
                 results.set_visible(False)
                 title = _("Could not look up {site}").format(site=name)
@@ -1076,7 +1086,9 @@ class Window(Adw.ApplicationWindow):
                         method=(matched or best).label)
                     text = _("Open the page in your browser to check access.")
                     if session.method == shaping.AUTO:
-                        learned.shared().worked(name, best.method, best.frag)
+                        if learned.shared().worked(name, best.method, best.frag, snapshot) is None:
+                            interrupted()
+                            return
                         text = _("Automatic now uses this method for {site}.").format(site=name) + " " + text
                     elif matched:
                         text = _("This is your current method.") + " " + text
@@ -1091,6 +1103,9 @@ class Window(Adw.ApplicationWindow):
                 if 0 < shown.received < finder.ENOUGH:
                     text += " " + _("The page was small, so this could not show whether "
                                     "longer downloads are cut off.")
+            present_result(title, text, good)
+
+        def present_result(title, text, good):
             outcome_title.set_label(title)
             outcome_text.set_label(text)
             outcome_text.set_visible(bool(text))
@@ -1116,6 +1131,8 @@ class Window(Adw.ApplicationWindow):
             site.set_text(name)
             state["search"] += 1
             search = state["search"]
+            snapshot = state["snapshot"] = learned.shared().snapshot()
+            use.set_visible(False)
             progress.set_visible(True)
             progress.grab_focus()
             test.set_sensitive(False)
@@ -1140,8 +1157,9 @@ class Window(Adw.ApplicationWindow):
                 try:
                     attempts = finder.find(
                         name, session.secure, session.url, session.fallback,
-                        report=lambda a: GLib.idle_add(show_attempt, search, a))
-                except (OSError, ValueError) as exc:
+                        report=lambda a: GLib.idle_add(show_attempt, search, a),
+                        current=lambda: learned.shared().current(snapshot))
+                except (OSError, ValueError, finder.NetworkChanged) as exc:
                     return None, exc
                 return attempts, None
 
@@ -1152,6 +1170,10 @@ class Window(Adw.ApplicationWindow):
             threading.Thread(target=body, daemon=True).start()
 
         def apply(*_args):
+            if not learned.shared().current(state["snapshot"]):
+                interrupted()
+                outcome.grab_focus()
+                return
             best = state["best"]
             self.settings = {**self.settings, "method": best.method}
             if best.method in shaping.USES_PIECE_SIZE:
@@ -1574,23 +1596,17 @@ class Window(Adw.ApplicationWindow):
                        or item.get_int("port") != self.proxy.port for item in (http, https)))
 
     # ── Periodic update ──────────────────────────────────────────────────────
-    @staticmethod
-    def _suspended_seconds():
-        # Linux BOOTTIME includes suspend, MONOTONIC excludes it. This also
-        # works inside Flatpak without access to the system login manager.
-        return time.clock_gettime(time.CLOCK_BOOTTIME) - time.monotonic()
-
-    def _network_changed(self, *_args):
-        clear_caches()
+    def _network_changed(self, *_args, resumed=False):
+        clear_caches(resume_only=resumed)
         self.proxy.network_changed()
         self._watch_dns()
         self._watch_sign_in()
 
     def _tick(self):
         try:
-            offset = self._suspended_seconds()
+            offset = networks.suspended_seconds()
             if offset - self._sleep_offset > 1:
-                self._network_changed()
+                self._network_changed(resumed=True)
             self._sleep_offset = offset
             # The accept loop can fail and end the session on its own thread;
             # this is where the window learns of it.

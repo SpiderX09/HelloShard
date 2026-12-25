@@ -424,7 +424,7 @@ def _first_to_speak(client, remote, early):
 
 
 def _automatic(client, remote, host, port, frag, log_q, early, connect, track, memory,
-               records):
+               records, snapshot):
     """Send the ClientHello each way in turn until the site answers.
 
     Returns (remote, start, answered, broke, resend) to relay, or Nones when
@@ -500,12 +500,15 @@ def _automatic(client, remote, host, port, frag, log_q, early, connect, track, m
                     log_q.put(("DEBUG", f"{host}: using {name} (learned)"))
 
                 def answered():
-                    if memory.worked(host, *method):
+                    if memory.worked(host, *method, snapshot):
                         log_q.put(("INFO", f"{host}: {name} gets through, "
                                            "remembered for this site"))
 
                 def broke():
-                    if memory.rejected(host, *method):
+                    remaining = memory.rejected(host, *method, snapshot)
+                    if remaining is None:
+                        return
+                    if remaining:
                         log_q.put(("WARNING",
                                    f"{host}: {name} got a reply, but no secure "
                                    "connection. Another method comes first next time"))
@@ -528,7 +531,7 @@ def _automatic(client, remote, host, port, frag, log_q, early, connect, track, m
         sock, reply = refusal
         client.sendall(reply)
         return sock, None, None, None, None
-    memory.failed(host)
+    memory.failed(host, snapshot)
     return None, None, None, None, None
 
 
@@ -538,6 +541,11 @@ def handle_connect(client, host, port, use_doh, frag, log_q, doh_url=None, fallb
     remote = None
     # A site on the skip list that still came here: pass it on unsplit.
     plain = skip is not None and skip(host)
+    if shape == AUTO and not plain:
+        if memory is None:
+            from helloshard.learned import shared
+            memory = shared()
+        snapshot = memory.snapshot()
     if plain:
         log_q.put(("INFO", f"{host}: skips HelloShard, passed on unchanged"))
     try:
@@ -563,9 +571,6 @@ def handle_connect(client, host, port, use_doh, frag, log_q, doh_url=None, fallb
                                   f"after {records.received // 1024} KB"))
 
         if shape == AUTO and not plain:
-            if memory is None:
-                from helloshard.learned import shared
-                memory = shared()
             opened = [remote]
 
             def connect(timeout):
@@ -579,7 +584,7 @@ def handle_connect(client, host, port, use_doh, frag, log_q, doh_url=None, fallb
             try:
                 chosen, start, answered, broke, resend = _automatic(
                     client, remote, host, port, frag, log_q, early, connect,
-                    track or (lambda sock: None), memory, records)
+                    track or (lambda sock: None), memory, records, snapshot)
             finally:
                 for sock in opened:
                     if sock is not chosen:

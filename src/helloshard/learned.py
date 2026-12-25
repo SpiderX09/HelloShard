@@ -60,6 +60,8 @@ class Learned:
         self._network = network
         self._salt = secrets.token_hex(16)
         self._lock = threading.Lock()
+        self._generation = 0
+        self._sleep_offset = networks.suspended_seconds()
         self._sites = OrderedDict()     # (network, host): (method, size, last used)
         self._failures = {}             # host: when nothing got through; never saved
         self._rejected = {}             # (host, method, size): when; never saved
@@ -96,26 +98,43 @@ class Learned:
         for key in [k for k, entry in self._sites.items() if entry[2] < oldest]:
             del self._sites[key]
 
+    def _invalidate(self):
+        """Discard temporary hints and invalidate outstanding attempts under the lock."""
+        self._generation += 1
+        self._failures.clear()
+        self._rejected.clear()
+
     def _here(self):
-        """This network's name in the file. Hashed, so the file does not list
-        which networks this computer has been on."""
+        """Observe transitions even before the desktop signal. Only the
+        salted identifier, never the router address, is stored on disk."""
         name = self._network()
-        if not name:
-            return ""
-        if name != self._named[0]:
-            self._named = (name, hmac.new(self._salt.encode(), name.encode(),
-                                          hashlib.sha256).hexdigest()[:16])
+        offset = networks.suspended_seconds()
+        if name != self._named[0] or offset - self._sleep_offset > 1:
+            self._invalidate()
+            self._sleep_offset = offset
+            digest = hmac.new(self._salt.encode(), name.encode(),
+                              hashlib.sha256).hexdigest()[:16] if name else ""
+            self._named = (name, digest)
         return self._named[1]
 
-    def _find(self, host):
+    def snapshot(self):
+        """Capture the network generation before starting a connection or test."""
+        with self._lock:
+            self._here()
+            return self._generation
+
+    def current(self, snapshot):
+        return snapshot == self.snapshot()
+
+    def _find(self, host, network):
         """The key and entry that apply to `host` here. Called with the lock."""
-        for key in ((self._here(), host), (_ANY, host)):
+        for key in ((network, host), (_ANY, host)):
             entry = self._sites.get(key)
             if entry is not None and entry[2] >= time.time() - KEEP_SECONDS:
                 return key, entry
         return None, None
 
-    def _guess(self, host):
+    def _guess(self, host, network):
         """(method, size) to start with at a site not seen before. Called
         with the lock, for every connection to a site that has no entry, so
         the answer is kept until an entry changes."""
@@ -123,7 +142,7 @@ class Learned:
         if now - self._guessed_at > _GUESS_SECONDS or len(self._guesses) >= MAX_SITES:
             self._guesses.clear()
             self._guessed_at = now
-        key = (self._here(), _family(host))
+        key = (network, _family(host))
         if key not in self._guesses:
             self._guesses[key] = self._search(*key, host)
         return self._guesses[key]
@@ -175,7 +194,7 @@ class Learned:
 
     def get(self, host):
         with self._lock:
-            _key, entry = self._find(host.lower())
+            _key, entry = self._find(host.lower(), self._here())
         return entry[:2] if entry else None
 
     def order(self, host, frag):
@@ -184,8 +203,9 @@ class Learned:
         tries = [(m, frag) for m in ORDER]
         host = host.lower()
         with self._lock:
-            _key, entry = self._find(host)
-            method, size = entry[:2] if entry else self._guess(host)
+            network = self._here()
+            _key, entry = self._find(host, network)
+            method, size = entry[:2] if entry else self._guess(host, network)
             rejected = dict(self._rejected)
         best = (method, size if method in USES_PIECE_SIZE else frag)
         if best in tries:
@@ -202,31 +222,38 @@ class Learned:
     def _attempt(host, method, frag):
         return host.lower(), method, frag if method in USES_PIECE_SIZE else 0
 
-    def rejected(self, host, method, frag):
+    def rejected(self, host, method, frag, snapshot=None):
         """A site answered this method, but no secure connection came of it: a
         filter may have answered in its place, or cut in. Returns whether
-        there is a method left that this has not just happened to."""
+        there is a method left that this has not just happened to, or None
+        if this attempt belongs to a previous connection."""
         now = time.monotonic()
         with self._lock:
+            self._here()
+            if snapshot is not None and snapshot != self._generation:
+                return None
             self._rejected = {key: at for key, at in self._rejected.items()
                               if now - at < REJECTED_SECONDS}
             self._rejected[self._attempt(host, method, frag)] = now
             broken = {key[1] for key in self._rejected if key[0] == host.lower()}
         return not broken.issuperset(ORDER)
 
-    def worked(self, host, method, frag):
-        """Record what got through. True when that changed what is kept."""
+    def worked(self, host, method, frag, snapshot=None):
+        """True for a change, False if unchanged, None for a stale result."""
         host = host.lower()
         now = int(time.time())
         entry = (method, frag if method in USES_PIECE_SIZE else 0)
         with self._lock:
+            network = self._here()
+            if snapshot is not None and snapshot != self._generation:
+                return None
             self._failures.pop(host, None)
             self._rejected.pop(self._attempt(host, method, frag), None)
-            key, known = self._find(host)
-            if known is None and entry == self._guess(host):
+            key, known = self._find(host, network)
+            if known is None and entry == self._guess(host, network):
                 return False            # it is tried first without a record
             changed = known is None or known[:2] != entry
-            here = (self._here(), host)
+            here = (network, host)
             if not changed and key == here and now - known[2] < _REFRESH_SECONDS:
                 if next(reversed(self._sites)) != key:
                     self._sites.move_to_end(key)
@@ -245,31 +272,33 @@ class Learned:
         self._changed()
         return changed
 
-    def failed(self, host):
+    def failed(self, host, snapshot=None):
         """Nothing got through to `host` just now."""
         now = time.monotonic()
         with self._lock:
+            self._here()
+            if snapshot is not None and snapshot != self._generation:
+                return
             self._failures = {h: at for h, at in self._failures.items()
                               if now - at < FAILURE_SECONDS}
             self._failures[host.lower()] = now
 
     def failed_lately(self, host):
         with self._lock:
+            self._here()
             at = self._failures.get(host.lower())
         return at is not None and time.monotonic() - at < FAILURE_SECONDS
 
     def forget_failures(self):
         """The network changed, so earlier failures say nothing."""
         with self._lock:
-            self._failures.clear()
-            self._rejected.clear()
+            self._invalidate()
 
     def forget_all(self):
         with self._lock:
             self._sites.clear()
             self._guesses.clear()
-            self._failures.clear()
-            self._rejected.clear()
+            self._invalidate()
             try:
                 self.path.unlink()
             except FileNotFoundError:

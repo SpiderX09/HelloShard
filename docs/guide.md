@@ -71,6 +71,8 @@ A slow site can make Automatic move on when it did not need to. That costs a mom
 
 ### Find what works
 
+If the network changes or the computer wakes during a test, HelloShard asks you to test again. It does not use a result from the previous connection to recommend or remember a method.
+
 Press **Site Still Blocked?** on Home, or **Find what works** in Settings, and enter a site name. From **Activity**, open the menu beside a connection and choose **Test …** to have the name filled in. If you paste a URL, HelloShard uses only the name. For each method, the test opens the site's home page over HTTPS and downloads about the first 64 KB. It starts the connections half a second apart, because some filters are reported to freeze a site that is opened several times at once. It checks the certificate, sends no browser cookies, and names itself to the site as HelloShard. It follows up to three redirects, only within the same site, with or without `www.`. It cannot test a specific page, account, video or QR login.
 
 The download matters because some networks let every connection begin and then cut it off after a few packets. A site then seems to answer, but its pages never load. The test reports this as **The connection was cut off partway**. Most home pages are long enough to show it; when one is not, the result says so.
@@ -146,7 +148,7 @@ A public name can also point at your own computer, router or another device on y
 
 When a site has several addresses, HelloShard tries IPv4 first. If the connection fails or takes more than 250 milliseconds, it can try another address, including IPv6 when available. These attempts share a ten-second connection timeout. Only the first successful connection receives the browser’s data. Once a site responds, HelloShard passes its response back to the browser, including any access restrictions.
 
-When the desktop reports a network change or the computer wakes from sleep, HelloShard clears cached DNS answers, resolver failures and IPv4 and IPv6 route information. It closes the idle secure DNS connections and retries a lookup interrupted by a network change once. Connections made through a network you have left are ended as soon as another one is available, so apps can reconnect at once. Other connections stay open. If the network switch interrupted a download or stream, you may need to retry it in the app. A site that stops acknowledging data is given up after two minutes.
+When the desktop reports a network change or the computer wakes from sleep, HelloShard clears cached DNS answers, resolver failures and IPv4 and IPv6 route information. It closes the idle secure DNS connections and retries a lookup interrupted by a network change once. The first lookup after waking checks for sleep even if the window has not refreshed yet. Automatic ignores late results from the previous connection. When another route becomes available, HelloShard closes connections whose local address is gone so apps can reconnect. Other connections stay open. If the network switch interrupted a download or stream, you may need to retry it in the app. A site that stops acknowledging data is given up after two minutes.
 
 Your network can still see the IP addresses you connect to.
 
@@ -306,6 +308,15 @@ blocks per round by default. The printed CPU time and resident memory include
 the local test clients and servers. This test does not contact public sites,
 perform DNS lookups or change the computer’s network or power state.
 
+## Testing network changes
+
+Run `python3 tests/transitions.py` from the source directory on Linux with
+iproute2, PyGObject and unprivileged network namespaces available. The test
+creates a private network, takes IPv4 offline and back online, then switches
+to IPv6. It checks that the desktop network monitor reports the changes and
+that only sockets with a lost address close. It leaves the host’s routes,
+Wi-Fi and power state alone. The automated wake tests simulate elapsed sleep.
+
 ## Translations
 
 HelloShard follows your desktop's language, or the one chosen in **Settings → Language**. It is available in English, German and Russian. The German and Russian translations have not yet been checked by native speakers; corrections are welcome in [Issues](https://github.com/SpiderX09/HelloShard/issues) or as a pull request.
@@ -329,7 +340,7 @@ When you change interface text in the code, run `python3 packaging/translations.
 ## Making a release
 
 1. Set the new version in `src/helloshard/__init__.py`, `packaging/debian/control`, the README's install steps, `CHANGELOG.md` and the releases in `packaging/io.github.SpiderX09.HelloShard.metainfo.xml`.
-2. Once the change is on `main` and its tests pass, push a tag: `git tag v2.24.5 && git push origin v2.24.5`.
+2. Once the change is on `main` and its tests pass, push a tag: `git tag v2.25.0 && git push origin v2.25.0`.
 
 GitHub then tests it, builds the package and the Flatpak, publishes the release and updates the apt repository. The repository lives in a release named `apt`, a prerelease that is never marked latest, because networks that block GitHub Pages usually still allow GitHub release downloads. A copy also goes to GitHub Pages for 2.2.0, which pointed there. The repository is signed with the key in the `APT_SIGNING_KEY` secret. Its public half is `packaging/apt/helloshard-archive-keyring.asc`, which the package installs, and the release fails if the two do not match.
 

@@ -186,9 +186,15 @@ def steps():
         assert dns._cache_get("switch.test") is None
         assert dns._neg_cache_get("absent.test") is None
     dns._note_doh(False)
-    w._sleep_offset -= 60
-    w._tick()
-    assert dns.secure_dns_failures() == 0
+    offset = ui.networks.suspended_seconds
+    try:
+        ui.networks.suspended_seconds = lambda: offset() + 60
+        w._tick()
+        assert dns.secure_dns_failures() == 0
+    finally:
+        ui.networks.suspended_seconds = offset
+        w._sleep_offset = offset()
+        dns.clear_caches()
     assert w.proxy.started_at == session and mode() == "'manual'"
 
     # A network with a sign-in page: offer ordinary DNS, never switch unasked.
@@ -349,6 +355,13 @@ def steps():
     w.set_method.set_selected(ui.shaping.SPLIT_NAME)
     yield from verify_result((ui.shaping.SPLIT_NAME,),
                              method_title.format(method=_("Name split")), check, offer=True)
+    # A result offered on a previous link must not change the new session.
+    monitor.emit("network-changed", True)
+    use.emit("clicked")
+    assert find_widget(dialog, ui.Gtk.Label, _("Connection changed"))
+    assert not use.get_visible() and w.running_with.method == ui.shaping.RECORDS
+    yield from verify_result((ui.shaping.SPLIT_NAME,),
+                             method_title.format(method=_("Name split")), check, offer=True)
     use.emit("clicked")
     yield from until(lambda: w.state == ui.ON
                      and w.running_with.method == ui.shaping.SPLIT_NAME)
@@ -373,6 +386,14 @@ def steps():
                              _("Automatic now uses this method for {site}.").format(
                                  site="blocked.example") + " " + check)
     assert ui.learned.shared().get("blocked.example") == (ui.shaping.RECORDS, 0)
+    # A pending verdict must not teach Automatic after a network change.
+    replies(ui.shaping.PIECES)
+    entry.set_text("transition.test")
+    entry.emit("entry-activated")
+    monitor.emit("network-changed", True)
+    yield from until(lambda: entry.get_sensitive())
+    assert find_widget(dialog, ui.Gtk.Label, _("Connection changed"))
+    assert not use.get_visible() and ui.learned.shared().get("transition.test") is None
     # Keep both direct HTTP statuses visible. A refusal must not teach Automatic.
     def mixed(name, *args, report, **kwargs):
         rows = []
