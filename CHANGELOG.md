@@ -6,6 +6,28 @@ for its history. The Linux application has been rebranded from SNIper to
 HelloShard; saved preferences and proxy recovery files retain their old paths
 to keep existing installations working.
 
+## 2.29.0 — 2026-12-26
+
+### Added
+
+- **Copy diagnostics** now says how quickly secure DNS answers, and how long it
+  took to answer again after a wake or a network change.
+- It shows the most memory, threads, open files and connections in use at once,
+  and what HelloShard used ten minutes after launch, so one report is enough to
+  see growth.
+- Each kind of problem says how long ago it last happened.
+
+### Changed
+
+- **Copy diagnostics** tells time awake from time asleep. After a long sleep,
+  "Running for: 23 min" was easy to misread.
+
+### Internal
+
+- The sleeps and network switches that caused trouble in 2.28.0 to 2.28.2 are
+  replayed on every change to the code.
+- Every release is checked after publishing, the way users get it.
+
 ## 2.28.3 — 2026-12-26
 
 ### Fixed

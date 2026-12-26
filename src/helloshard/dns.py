@@ -12,7 +12,7 @@ import time
 import threading
 import struct
 import secrets
-from collections import OrderedDict
+from collections import OrderedDict, deque
 from concurrent.futures import Future, InvalidStateError
 from contextvars import ContextVar
 from urllib.parse import urlsplit
@@ -136,6 +136,7 @@ def clear_caches(*, resume_only=False):
         _doh_retry_at.clear()
         _doh_failed_at.clear()
         _doh_failures = 0
+        _recovery.changed()
         obsolete = list(_inflight.values())
         _inflight.clear()
     for pending in obsolete:
@@ -174,6 +175,41 @@ def _doh_demoted(server):
 # Secure lookups that failed in a row, for the interface to warn about.
 _doh_failures = 0
 _doh_counts = [0, 0]        # failed and answered since launch, for diagnostics
+_doh_times = deque(maxlen=500)      # seconds the latest answers took
+_doh_slowest = 0.0
+
+
+class _Recovery:
+    """How long secure DNS took to answer again after a wake or a network change,
+    for diagnostics. The clock starts with the first lookup that has a network,
+    so neither a quiet computer nor an unplugged cable counts as slow. Every
+    call needs _dns_lock."""
+
+    def __init__(self):
+        self.waiting = False        # nothing has answered since the last change
+        self.since = None           # when a lookup first asked after it
+        self.count, self.last, self.slowest = 0, 0.0, 0.0
+
+    def changed(self):
+        # The desktop reports one change several times: keep the first clock.
+        self.waiting = True
+
+    def asked(self, now):
+        if self.waiting and self.since is None:
+            self.since = now
+
+    def no_network(self):
+        self.since = None
+
+    def answered(self, now):
+        if self.since is not None:
+            self.last = now - self.since
+            self.slowest = max(self.slowest, self.last)
+            self.count += 1
+        self.waiting, self.since = False, None
+
+
+_recovery = _Recovery()
 
 
 def secure_dns_failures():
@@ -186,13 +222,39 @@ def secure_dns_counts():
         return _doh_counts[True], _doh_counts[False]
 
 
-def _note_doh(ok):
-    global _doh_failures
+def secure_dns_times():
+    """What diagnostics say about speed, in seconds: "typical", "most" (19 of 20
+    are faster) and "slowest" of the answers, None without any, and "recovery"
+    after wakes and network changes: (how many, the last, the slowest)."""
+    with _dns_lock:
+        times = sorted(_doh_times)
+        found = {"typical": None, "most": None, "slowest": None,
+                 "recovery": (_recovery.count, _recovery.last, _recovery.slowest)}
+        if times:
+            found.update(typical=times[len(times) // 2], slowest=_doh_slowest,
+                         most=times[len(times) * 19 // 20])
+        return found
+
+
+def forget_recovery():
+    """Starting the proxy clears the caches too, but is no change of network."""
+    with _dns_lock:
+        _recovery.waiting, _recovery.since = False, None
+
+
+def _note_doh(ok, began=None):
+    global _doh_failures, _doh_slowest
     with _dns_lock:
         if _outdated():
             return
         _doh_failures = 0 if ok else _doh_failures + 1
         _doh_counts[ok] += 1
+        if ok:
+            now = time.monotonic()
+            _recovery.answered(now)
+            if began is not None:
+                _doh_times.append(now - began)
+                _doh_slowest = max(_doh_slowest, now - began)
 
 
 def _secure_dns_error(hostname):
@@ -810,6 +872,10 @@ def _doh_lookup(hostname, qtype_name, qtype_num, log_q, deadline=None,
     last_err = None
     cert_failures = 0
     servfails = 0
+    began = time.monotonic()
+    with _dns_lock:
+        if not _outdated():
+            _recovery.asked(began)
     if custom_doh_url:
         custom_doh_url = validate_custom_doh_url(custom_doh_url)
         parsed = urlsplit(custom_doh_url)
@@ -891,7 +957,7 @@ def _doh_lookup(hostname, qtype_name, qtype_num, log_q, deadline=None,
                 ip, ttl = data
                 log_q.put(("DEBUG",
                            f"DoH  {hostname} {qtype_name} -> {ip}  [{display}]"))
-                _note_doh(True)
+                _note_doh(True, began)
                 return _DNS_OK, (ip, max(int(ttl), 30))
             if outcome == _DNS_NXDOMAIN or outcome == _DNS_NODATA:
                 # Authoritative negative over authenticated TLS — trustworthy,
@@ -900,7 +966,7 @@ def _doh_lookup(hostname, qtype_name, qtype_num, log_q, deadline=None,
                 log_q.put(("DEBUG",
                            f"DoH  {hostname} {qtype_name}: {label} "
                            f"(authoritative)  [{display}]"))
-                _note_doh(True)
+                _note_doh(True, began)
                 return outcome, data
             continue  # transport-level failure from this server — try next
         except ssl.SSLCertVerificationError as e:
@@ -920,7 +986,7 @@ def _doh_lookup(hostname, qtype_name, qtype_num, log_q, deadline=None,
             _doh_mark(srv, False)
             last_err = e
     if servfails:
-        _note_doh(True)
+        _note_doh(True, began)
         if custom_doh_url or servfails == 2:
             return _DNS_SERVFAIL, _SERVFAIL_TTL
         return _DNS_TRANSPORT_FAIL, None
@@ -933,7 +999,10 @@ def _doh_lookup(hostname, qtype_name, qtype_num, log_q, deadline=None,
                        f"({qtype_name}): {type(last_err).__name__}"))
     # Without a network, apps retry many times a second. That says nothing
     # about secure DNS.
-    if not optional and not offline():
+    if offline():
+        with _dns_lock:
+            _recovery.no_network()
+    elif not optional:
         _note_doh(False)
     return _DNS_TRANSPORT_FAIL, None
 

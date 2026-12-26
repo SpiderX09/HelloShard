@@ -208,7 +208,7 @@ sudo apt -o Acquire::https::Proxy=http://127.0.0.1:8881 install --only-upgrade h
 
 **A hotel or café sign-in page does not open.** Choose **Sign In to Wi-Fi…** in the main menu. See [Signing in to a Wi-Fi network](#signing-in-to-a-wi-fi-network).
 
-**Reporting a problem.** Choose **Settings → Troubleshooting → Copy diagnostics**. While connected, the report describes the running configuration, flags changes waiting for a restart, and checks whether both GNOME HTTP and HTTPS settings point to HelloShard. It includes connection totals and counts of problems seen since launch. For problems after sleep or a network change, it also shows how long the proxy has been running, how many secure DNS lookups were answered or failed (attempts without any network are not counted), whether your router can be identified, how often the network changed or the computer woke up, and how many connections that ended. The memory, threads and open files HelloShard uses are there to spot growth over days of use. It omits site names, proxy addresses, resolver URLs and anything that identifies your network. Activity lines can contain private information. Review them before sharing.
+**Reporting a problem.** Choose **Settings → Troubleshooting → Copy diagnostics**. While connected, the report describes the running configuration, flags changes waiting for a restart, and checks whether both GNOME HTTP and HTTPS settings point to HelloShard. It includes connection totals and counts of problems seen since launch. For problems after sleep or a network change, it also shows how long the proxy has been running, awake and asleep, how many secure DNS lookups were answered or failed (attempts without any network are not counted), how quickly they were answered, how long secure DNS took to answer again after a wake or a network change, whether your router can be identified, how often the network changed or the computer woke up, and how many connections that ended. That recovery time starts with the first lookup that has a network, and lasts until secure DNS answers, so a long internet outage counts too. The memory, threads and open files HelloShard uses are there to spot growth over days of use: now, at most since launch, and ten minutes after launch. Peaks shorter than a second can be missed. Each kind of problem shows how often it happened and how long ago it last did. It omits site names, proxy addresses, resolver URLs and anything that identifies your network. Activity lines can contain private information. Review them before sharing.
 
 **"Port is already in use."** Choose another port in Settings, such as 8882.
 
@@ -300,6 +300,7 @@ Its settings are in `~/.var/app/io.github.SpiderX09.HelloShard/config/sniper/`, 
 | `packaging/flathub/` | Turns that manifest into the form Flathub's linter checks in CI. HelloShard is not on Flathub. |
 | `packaging/translations.py` | Keeping the translation files up to date |
 | `packaging/apt/` | The apt repository: builder, signing key, sources file |
+| `packaging/verify-release.sh` | Checks a release after it is published |
 | `tests/` | Automated tests; `flatpak_test.sh` checks the installed Flatpak from outside its sandbox, and `shell_toggle_test.sh` clicks the Quick Settings toggle in a hidden GNOME Shell |
 
 ## Testing long connections
@@ -330,6 +331,14 @@ cannot lead to nearby devices, and that a download survives a link that
 drops everything for a few seconds. It leaves the host’s routes,
 Wi-Fi and power state alone. The automated wake tests simulate elapsed sleep.
 
+Run `python3 tests/network_replay.py` to replay sleeps and switches between
+cable, Wi-Fi and a phone's hotspot that caused trouble before, with their real
+timing, in private networks of their own. It also needs `openssl`, and takes
+about half a minute. It checks that diagnostics count only real changes of
+network, that a switch makes no lookup fail or wait for a network that is gone,
+and that lookups do not pile up while the network keeps changing. Add the path
+of another copy's `src` folder to test that version instead.
+
 ## Translations
 
 HelloShard follows your desktop's language, or the one chosen in **Settings → Language**. It is available in English, German and Russian. The German and Russian translations have not yet been checked by native speakers; corrections are welcome in [Issues](https://github.com/SpiderX09/HelloShard/issues) or as a pull request.
@@ -353,8 +362,10 @@ When you change interface text in the code, run `python3 packaging/translations.
 ## Making a release
 
 1. Set the new version in `src/helloshard/__init__.py`, `packaging/debian/control`, the README's install steps, `CHANGELOG.md` and the releases in `packaging/io.github.SpiderX09.HelloShard.metainfo.xml`.
-2. Once the change is on `main` and its tests pass, push a tag: `git tag v2.28.3 && git push origin v2.28.3`.
+2. Once the change is on `main` and its tests pass, push a tag: `git tag v2.29.0 && git push origin v2.29.0`.
 
 GitHub then tests it, builds the package and the Flatpak, publishes the release and updates the apt repository. The repository lives in a release named `apt`, a prerelease that is never marked latest, because networks that block GitHub Pages usually still allow GitHub release downloads. A copy also goes to GitHub Pages for 2.2.0, which pointed there. The repository is signed with the key in the `APT_SIGNING_KEY` secret. Its public half is `packaging/apt/helloshard-archive-keyring.asc`, which the package installs, and the release fails if the two do not match.
+
+At the end, `packaging/verify-release.sh` checks what was published, the way users get it: the checksums, that the deb and the Flatpak contain the code of the tag, and that apt accepts the signature and gets the same deb from both places. If this last job fails, the release is already public, so look into it at once. To check a release yourself, run `bash packaging/verify-release.sh 2.29.0`.
 
 A lost signing key cannot simply be replaced: installed copies trust only the old one. A new key has to ship in a release signed with the old key first.

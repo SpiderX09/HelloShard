@@ -16,7 +16,8 @@ gi.require_version("Gtk", "4.0")
 gi.require_version("Adw", "1")
 from gi.repository import Adw, Gdk, Gio, GLib, Gtk, Pango  # noqa: E402
 
-from helloshard import __version__, APP_ID, i18n, networks, REPOSITORY, skiplist, updates  # noqa: E402
+from helloshard import (  # noqa: E402
+    __version__, APP_ID, diagnostics, i18n, networks, REPOSITORY, skiplist, updates)
 from helloshard.i18n import _, local, N_, Text  # noqa: E402
 from helloshard.linuxprefs import load_custom_doh_url  # noqa: E402
 from helloshard.linuxproxy import acquire_app_lock  # noqa: E402
@@ -84,6 +85,8 @@ class Window(ActivityPage, SettingsPage, SkipListGroup, AppsGroup, FindWhatWorks
         self.new_version = None
         self._update_check_failed = False
         self.problems_seen = Counter()
+        self.problems_at = {}       # when each kind was last seen, by BOOTTIME
+        self.usage = diagnostics.Usage()
 
         self.settings = load_linux_settings() or default_settings()
         self.doh_url = load_custom_doh_url()
@@ -496,6 +499,7 @@ class Window(ActivityPage, SettingsPage, SkipListGroup, AppsGroup, FindWhatWorks
                 self.get_application().send_notification("stopped", note)
             self._drain_log()
             self._update_stats()
+            self.usage.sample()
             self._watch_dns()
             self._watch_sign_in()
         except Exception as exc:

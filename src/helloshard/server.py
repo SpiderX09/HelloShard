@@ -14,8 +14,8 @@ from helloshard.config import MAX_CONNECTIONS
 from helloshard.proxy import handle_client
 from helloshard.doh import close_idle
 from helloshard.dns import (
-    clear_caches, is_stranded, secure_dns_counts, secure_dns_failures, secure_dns_works,
-    validate_custom_doh_url)
+    clear_caches, forget_recovery, is_stranded, secure_dns_counts, secure_dns_failures,
+    secure_dns_times, secure_dns_works, validate_custom_doh_url)
 from helloshard.linuxproxy import (
     UnrecordableProxyValue, proxy_enable, proxy_restore, proxy_update_skip,
     recover_orphaned_proxy,
@@ -90,12 +90,14 @@ class _Connections:
         self._closed = False
         self.total = 0
         self.active = 0
+        self.most = 0           # at the same time
 
     def opened(self, client, sockets):
         """`sockets` is the caller's own list, which it may still add to."""
         with self._lock:
             self.total += 1
             self.active += 1
+            self.most = max(self.most, self.active)
             self._opened[client] = sockets
 
     def finished(self, client):
@@ -172,6 +174,7 @@ class ProxyServer:
         self.port     = None
         self.addr     = None
         self.started_at = None       # time.monotonic() of the last Start
+        self._slept_before = 0.0     # networks.suspended_seconds() then
         self.skip     = skiplist.everything((), True)
         self._conns   = _Connections()
         self._sign_in = None         # the current or last signin.SignIn
@@ -237,6 +240,7 @@ class ProxyServer:
                 except OSError: pass
                 raise
             clear_caches()
+            forget_recovery()
             learned.shared().forget_failures()
             self._conns = _Connections()
             self.port = port
@@ -263,6 +267,7 @@ class ProxyServer:
                                        dns=Text(N_("Secure DNS") if use_doh
                                                 else N_("System DNS"))))
             self.started_at = time.monotonic()
+            self._slept_before = networks.suspended_seconds()
             self.log_q.put(events.make("method", method=shaping.name(method, frag)))
             if old_a:
                 self.log_q.put(events.make("proxy_replaced"))
@@ -349,6 +354,8 @@ class ProxyServer:
             return {
                 "running": None if self.started_at is None or self._thread is None
                 else time.monotonic() - self.started_at,
+                "asleep": networks.suspended_seconds() - self._slept_before,
+                "most": self._conns.most, "times": secure_dns_times(),
                 "network": "router identified" if ":" in name else
                 "router not identified" if attached else "none",
                 "changes": self._network_changes,
