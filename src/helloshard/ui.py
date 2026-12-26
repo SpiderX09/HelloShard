@@ -500,7 +500,7 @@ class Window(ActivityPage, SettingsPage, SkipListGroup, AppsGroup, FindWhatWorks
                 self.get_application().send_notification("stopped", note)
             self._drain_log()
             self._update_stats()
-            self.usage.sample()
+            self.usage.sample(self.proxy.connections[0])
             self._watch_dns()
             self._watch_sign_in()
         except Exception as exc:

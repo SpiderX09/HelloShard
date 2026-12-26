@@ -466,6 +466,57 @@ def test_automatic_says_so_when_nothing_gets_through(certificate, tmp_path, monk
     assert len(memory) == 0
 
 
+@pytest.mark.parametrize("slow, problem", [(False, "connection refused"),
+                                           (True, "time ran out before every method")])
+def test_a_site_not_tried_every_way_says_nothing_about_methods(
+        certificate, tmp_path, monkeypatch, slow, problem):
+    """The first method fails, and the others do not get their turn."""
+    monkeypatch.setattr(proxy, "REPLY_LIMIT", 1.0)
+    port, opened = _filter(_site(certificate), joins_records=True), []
+    connect_remote = proxy.connect_remote
+
+    def connect(*args, **kwargs):
+        opened.append(1)
+        if len(opened) > 1:
+            if not slow:
+                raise ConnectionRefusedError("refused")
+            threading.Event().wait(1.2)
+        return connect_remote(*args, **kwargs)
+
+    monkeypatch.setattr(proxy, "connect_remote", connect)
+    memory = learned.Learned(tmp_path / "learned.json")
+    log = queue.Queue()
+    assert not _through_proxy(certificate, port, memory, log)
+    errors = [event.problem for event in _messages(log) if event[0] == "ERROR"]
+    assert errors == [problem]
+    assert not memory.failed_lately("127.0.0.1")
+
+
+def test_a_late_answer_beats_a_failed_connection(certificate, tmp_path, monkeypatch):
+    """The page opened, so the attempt beside it that was refused is no error."""
+    monkeypatch.setattr(proxy, "REPLY_LIMIT", 4.0)
+    connect_remote, opened, port = proxy.connect_remote, [], _site(certificate)
+    send_hello = proxy.send_hello
+
+    def connect(*args, **kwargs):
+        opened.append(1)
+        if len(opened) > 1:
+            threading.Timer(0.3, late.set).start()
+            raise ConnectionRefusedError("refused")
+        return connect_remote(*args, **kwargs)
+
+    late = threading.Event()
+
+    def held_back(*args):
+        threading.Thread(target=lambda: (late.wait(5), send_hello(*args)), daemon=True).start()
+
+    monkeypatch.setattr(proxy, "connect_remote", connect)
+    monkeypatch.setattr(proxy, "send_hello", held_back)
+    log = queue.Queue()
+    assert _through_proxy(certificate, port, learned.Learned(tmp_path / "learned.json"), log)
+    assert len(opened) == 2 and not [m for m in _messages(log) if m[0] == "ERROR"]
+
+
 def test_automatic_lets_the_server_speak_first(tmp_path):
     """SSH and mail servers greet first; Automatic must not wait for the client."""
     server = socket.create_server(("127.0.0.1", 0))

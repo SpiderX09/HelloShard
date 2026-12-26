@@ -6,6 +6,28 @@ for its history. The Linux application has been rebranded from SNIper to
 HelloShard; saved preferences and proxy recovery files retain their old paths
 to keep existing installations working.
 
+## 2.29.2 — 2026-12-26
+
+### Fixed
+
+- **"No method gets through"** also appeared when a site refused a further
+  connection, or time ran out before every method had its turn. Activity and
+  **Copy diagnostics** now say which of these it was, and only a site that every
+  method was tried on gets shorter waits next time.
+- A refused extra attempt is no longer reported as an error when the page opened
+  anyway.
+- **A lookup that failed just as the network came back** is tried again, instead
+  of blaming secure DNS.
+- **Copy diagnostics** counted the end of a Wi-Fi sign-in, and small changes such
+  as a new network interface, as a recovery of secure DNS. Once there
+  are over 1,000 sites, it no longer counts the worst one, as that could be
+  another.
+
+### Added
+
+- **Copy diagnostics** shows when secure DNS has not answered again yet, and how
+  many connections were open ten minutes after launch.
+
 ## 2.29.1 — 2026-12-26
 
 ### Added
