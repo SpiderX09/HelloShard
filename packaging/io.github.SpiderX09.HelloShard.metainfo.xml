@@ -93,6 +93,11 @@
     <control>touch</control>
   </supports>
   <releases>
+    <release version="2.28.1" date="2026-12-26">
+      <description>
+        <p>Pages opened just after sleep or a network switch no longer fail because of an interrupted address lookup. Activity and diagnostics describe network problems correctly.</p>
+      </description>
+    </release>
     <release version="2.28.0" date="2026-12-26">
       <description>
         <p>Activity in German and Russian, with plainer messages that say why a connection failed. Better support for screen readers.</p>

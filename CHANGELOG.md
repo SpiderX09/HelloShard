@@ -6,6 +6,21 @@ for its history. The Linux application has been rebranded from SNIper to
 HelloShard; saved preferences and proxy recovery files retain their old paths
 to keep existing installations working.
 
+## 2.28.1 — 2026-12-26
+
+### Fixed
+
+- **Pages opened just after sleep or a network switch** could fail although the
+  network was back, because an address lookup was restarted only once. It now
+  goes on for as long as a lookup may take.
+- **Copy diagnostics** could count your own network as a new one after sleep, or
+  when moving between cable and Wi-Fi of the same router.
+- **Copy diagnostics** and Activity could count a connection ended by a network
+  change more than once.
+- **Without a network**, such as just before and after sleep, Activity said that
+  secure DNS was unavailable, and **Copy diagnostics** counted each attempt as a
+  failed secure DNS lookup. Both now say that there is no network.
+
 ## 2.28.0 — 2026-12-26
 
 ### Added

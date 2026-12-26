@@ -150,7 +150,7 @@ A public name can also point at your own computer, router or another device on y
 
 When a site has several addresses, HelloShard tries IPv4 first. If the connection fails or takes more than 250 milliseconds, it can try another address, including IPv6 when available. These attempts share a ten-second connection timeout. Only the first successful connection receives the browser’s data. Once a site responds, HelloShard passes its response back to the browser, including any access restrictions.
 
-When the desktop reports a network change or the computer wakes from sleep, HelloShard clears cached DNS answers, resolver failures and IPv4 and IPv6 route information. It closes the idle secure DNS connections and retries a lookup interrupted by a network change once. The first lookup after waking checks for sleep even if the window has not refreshed yet. Automatic ignores late results from the previous connection. When another route becomes available, HelloShard closes connections whose local address is gone so apps can reconnect. Other connections stay open. If the network switch interrupted a download or stream, you may need to retry it in the app. A site that stops acknowledging data is given up after two minutes.
+When the desktop reports a network change or the computer wakes from sleep, HelloShard clears cached DNS answers, resolver failures and IPv4 and IPv6 route information. It closes the idle secure DNS connections and starts a lookup interrupted by a network change again, for as long as a lookup may take. The first lookup after waking checks for sleep even if the window has not refreshed yet. Automatic ignores late results from the previous connection. When another route becomes available, HelloShard closes connections whose local address is gone so apps can reconnect. Other connections stay open. If the network switch interrupted a download or stream, you may need to retry it in the app. A site that stops acknowledging data is given up after two minutes.
 
 Your network can still see the IP addresses you connect to.
 
@@ -208,7 +208,7 @@ sudo apt -o Acquire::https::Proxy=http://127.0.0.1:8881 install --only-upgrade h
 
 **A hotel or café sign-in page does not open.** Choose **Sign In to Wi-Fi…** in the main menu. See [Signing in to a Wi-Fi network](#signing-in-to-a-wi-fi-network).
 
-**Reporting a problem.** Choose **Settings → Troubleshooting → Copy diagnostics**. While connected, the report describes the running configuration, flags changes waiting for a restart, and checks whether both GNOME HTTP and HTTPS settings point to HelloShard. It includes connection totals and counts of problems seen since launch. For problems after sleep or a network change, it also shows how long the proxy has been running, how many secure DNS lookups were answered or failed, whether your router can be identified, how often the network changed or the computer woke up, and how many connections that ended. The memory, threads and open files HelloShard uses are there to spot growth over days of use. It omits site names, proxy addresses, resolver URLs and anything that identifies your network. Activity lines can contain private information. Review them before sharing.
+**Reporting a problem.** Choose **Settings → Troubleshooting → Copy diagnostics**. While connected, the report describes the running configuration, flags changes waiting for a restart, and checks whether both GNOME HTTP and HTTPS settings point to HelloShard. It includes connection totals and counts of problems seen since launch. For problems after sleep or a network change, it also shows how long the proxy has been running, how many secure DNS lookups were answered or failed (attempts without any network are not counted), whether your router can be identified, how often the network changed or the computer woke up, and how many connections that ended. The memory, threads and open files HelloShard uses are there to spot growth over days of use. It omits site names, proxy addresses, resolver URLs and anything that identifies your network. Activity lines can contain private information. Review them before sharing.
 
 **"Port is already in use."** Choose another port in Settings, such as 8882.
 
@@ -353,7 +353,7 @@ When you change interface text in the code, run `python3 packaging/translations.
 ## Making a release
 
 1. Set the new version in `src/helloshard/__init__.py`, `packaging/debian/control`, the README's install steps, `CHANGELOG.md` and the releases in `packaging/io.github.SpiderX09.HelloShard.metainfo.xml`.
-2. Once the change is on `main` and its tests pass, push a tag: `git tag v2.28.0 && git push origin v2.28.0`.
+2. Once the change is on `main` and its tests pass, push a tag: `git tag v2.28.1 && git push origin v2.28.1`.
 
 GitHub then tests it, builds the package and the Flatpak, publishes the release and updates the apt repository. The repository lives in a release named `apt`, a prerelease that is never marked latest, because networks that block GitHub Pages usually still allow GitHub release downloads. A copy also goes to GitHub Pages for 2.2.0, which pointed there. The repository is signed with the key in the `APT_SIGNING_KEY` secret. Its public half is `packaging/apt/helloshard-archive-keyring.asc`, which the package installs, and the release fails if the two do not match.
 

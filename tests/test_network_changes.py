@@ -79,8 +79,25 @@ def test_late_response_cannot_poison_new_network(monkeypatch, late_answer):
     assert dns.secure_dns_failures() == 0
 
 
+@pytest.mark.parametrize("signals", [1, 3, 6])
+def test_a_lookup_outlasts_a_burst_of_network_signals(monkeypatch, signals):
+    """After a wake the desktop reports several changes within a second."""
+    left = [signals]
+
+    def answer(*args, **kwargs):
+        if left[0]:
+            left[0] -= 1
+            dns.clear_caches()
+            return dns._DNS_TRANSPORT_FAIL, None
+        return dns._DNS_OK, (("192.0.2.1",), 600)
+
+    monkeypatch.setattr(dns, "_doh_lookup", answer)
+    assert dns.resolve_doh("switch.test", True, queue.Queue()) == "192.0.2.1"
+
+
 def test_network_flapping_has_bounded_retries(monkeypatch):
     attempts = []
+    monkeypatch.setattr(dns, "RESOLVE_BUDGET", 0.5)
 
     def answer(*args, **kwargs):
         attempts.append(1)
@@ -88,10 +105,12 @@ def test_network_flapping_has_bounded_retries(monkeypatch):
         return dns._DNS_OK, (("192.0.2.1",), 600)
 
     monkeypatch.setattr(dns, "_doh_lookup", answer)
+    began = time.monotonic()
     with pytest.raises(socket.gaierror) as error:
         dns.resolve_doh("switch.test", True, queue.Queue())
     assert error.value.errno == socket.EAI_AGAIN
-    assert len(attempts) == 2
+    assert time.monotonic() - began < 2
+    assert 2 < len(attempts) < 20           # without spinning
 
 
 def test_route_probe_refreshes_after_network_change(monkeypatch):

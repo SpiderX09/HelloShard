@@ -491,6 +491,15 @@ def steps():
     assert find_widget(dialog, Gtk.Label, _("Secure DNS lookup failed"))
     assert not use.get_visible()
 
+    def without_network(*args, **kwargs):
+        raise dns._no_network_error("dns.test")
+
+    finder.find = without_network
+    entry.emit("entry-activated")
+    yield from until(lambda: entry.get_sensitive())
+    assert find_widget(dialog, Gtk.Label, _("No network connection"))
+    assert not use.get_visible()
+
     # Never learn or suggest a method from a rate limit.
     # The answer waits until the user has pressed Tab on the drawn dialog.
     tabbed = threading.Event()

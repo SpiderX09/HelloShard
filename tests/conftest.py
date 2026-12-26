@@ -15,6 +15,13 @@ if _SRC not in sys.path:
 
 
 @pytest.fixture(autouse=True)
+def _a_network(monkeypatch):
+    """Lookups fail differently without one, and a build may run without one."""
+    from helloshard import dns
+    monkeypatch.setattr(dns, "offline", lambda: False)
+
+
+@pytest.fixture(autouse=True)
 def _no_pause_between_attempts(monkeypatch):
     """Find What Works spaces its connections out; most tests need not wait."""
     from helloshard import finder

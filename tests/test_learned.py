@@ -289,4 +289,6 @@ def test_the_link_tells_unnamed_networks_apart(tmp_path, monkeypatch):
     (tmp_path / "route").write_text(
         header + "wlan0 00000000 010200C0 0003 0 0 600 00000000 0 0 0\n")
     assert networks.link() == "wlan0 010200C0 192.0.2.4"
+    own[socket.AF_INET6] = "2001:db8:0:1::5"
+    assert networks.links() == (networks.link(), ipv6_only)
     assert networks.current() == ""

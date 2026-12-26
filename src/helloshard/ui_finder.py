@@ -192,6 +192,9 @@ class FindWhatWorks:
                 elif reason == problems.SECURE_DNS:
                     title = _("Secure DNS lookup failed")
                     text = _("Check your connection and resolver settings. No connection methods were tested.")
+                elif reason == problems.NO_NETWORK:
+                    title = _("No network connection")
+                    text = _("Connect to a network, then test again. No connection methods were tested.")
                 elif reason == problems.NO_ROUTE:
                     title = _("No route to the address")
                     text = _("DNS found an address, but your network has no route to it.")

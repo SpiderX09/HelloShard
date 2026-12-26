@@ -152,6 +152,8 @@ MESSAGES = {
                                  N_("{host}: the site’s DNS records are broken"), "WARNING"),
     "failed_secure_dns": Message("ERROR", _FAILED, N_("{host}: secure DNS is unavailable"),
                                  "WARNING"),
+    "failed_no_network": Message("ERROR", _FAILED, N_("{host}: no network connection"),
+                                 "WARNING"),
     "failed_private": Message(
         "WARNING", _FAILED, N_("{host}: not opened, as its name points to this "
                                "computer or a device on your network"), menu=True),
@@ -228,7 +230,7 @@ _FAILURES = {
     problems.PRIVATE: "failed_private", problems.BAD_NAME: "failed_bad_name",
     problems.BLOCKED: "failed_blocked", problems.TIMEOUT: "failed_timeout",
     problems.REFUSED: "failed_refused", problems.NO_ROUTE: "failed_no_route",
-    problems.DNS_FAILED: "failed_lookup",
+    problems.DNS_FAILED: "failed_lookup", problems.NO_NETWORK: "failed_no_network",
 }
 
 

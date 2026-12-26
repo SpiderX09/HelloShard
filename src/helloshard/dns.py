@@ -1,6 +1,7 @@
 """Resolve names with secure DNS, caching and optional ordinary DNS fallback."""
 from __future__ import annotations
 
+import contextlib
 import errno
 import ipaddress
 import os
@@ -196,6 +197,16 @@ def _secure_dns_error(hostname):
         f"secure DNS unavailable for {hostname}; no other DNS was used"), problems.SECURE_DNS)
 
 
+def _no_network_error(hostname):
+    return problems.mark(socket.gaierror(
+        getattr(socket, "EAI_AGAIN", -3),
+        f"no network connection to look up {hostname}"), problems.NO_NETWORK)
+
+
+def _lookup_error(hostname):
+    return (_no_network_error if offline() else _secure_dns_error)(hostname)
+
+
 # ── Local names ───────────────────────────────────────────────────────────────
 # Names that only this machine or network knows. Public DNS answers NXDOMAIN
 # for them, which would make routers, NAS boxes and dev hosts unreachable.
@@ -375,6 +386,25 @@ _FAMILY_RECHECK = 30.0  # seconds between route re-probes
 _family_state: dict = {}
 
 
+def _has_route(family):
+    try:
+        with contextlib.closing(socket.socket(family, socket.SOCK_DGRAM)) as probe:
+            probe.connect((_FAMILY_PROBE_ADDR[family], 53))
+            src = probe.getsockname()[0]
+    except OSError:
+        return False
+    # A link-local or loopback source address means an interface exists but
+    # there is no usable global route.
+    return not (src.startswith("fe80") or src in ("::", "::1", "0.0.0.0", "127.0.0.1"))
+
+
+def offline():
+    """Whether this computer has no way out at all right now, as just before
+    and after sleep. Asks the kernel each time: a remembered answer could be
+    from before the network went away."""
+    return not (_has_route(socket.AF_INET) or _has_route(socket.AF_INET6))
+
+
 def _family_usable(family):
     """True if the host currently has a usable route for this address family."""
     now = time.monotonic()
@@ -383,19 +413,7 @@ def _family_usable(family):
         cached = _family_state.get(family)
         if cached is not None and now < cached[1]:
             return cached[0]
-    usable = False
-    try:
-        s = socket.socket(family, socket.SOCK_DGRAM)
-        try:
-            s.connect((_FAMILY_PROBE_ADDR[family], 53))
-            src = s.getsockname()[0]
-            # A link-local or loopback source address means an interface
-            # exists but there is no usable global route.
-            usable = not (src.startswith("fe80") or src in ("::", "::1", "0.0.0.0", "127.0.0.1"))
-        finally:
-            s.close()
-    except OSError:
-        usable = False
+    usable = _has_route(family)
     with _dns_lock:
         if network != _network:
             return usable
@@ -907,7 +925,9 @@ def _doh_lookup(hostname, qtype_name, qtype_num, log_q, deadline=None,
             log_q.put(("DEBUG",
                        f"All DoH servers exhausted for {hostname} "
                        f"({qtype_name}): {type(last_err).__name__}"))
-    if not optional:
+    # Without a network, apps retry many times a second. That says nothing
+    # about secure DNS.
+    if not optional and not offline():
         _note_doh(False)
     return _DNS_TRANSPORT_FAIL, None
 
@@ -977,10 +997,19 @@ def _check_resume():
         clear_caches(resume_only=True)
 
 
+_SETTLE_SECS = 0.1      # before a lookup starts for the third time or more
+
+
 def _shared(key, lookup):
-    # A new request must never wait for DNS on an obsolete network. Retry
-    # interrupted lookups once, sharing work with requests on the new link.
-    for _attempt in range(2):
+    # A new request must never wait for DNS on an obsolete network. Restart
+    # interrupted lookups, sharing work with requests on the new link. The
+    # desktop reports several changes within a second or two after a wake, so
+    # go on for as long as one lookup may take.
+    deadline = time.monotonic() + RESOLVE_BUDGET
+    interrupted = 0
+    while interrupted < 2 or time.monotonic() < deadline:
+        if interrupted > 1:
+            time.sleep(_SETTLE_SECS)
         _check_resume()
         with _dns_lock:
             network = _network
@@ -1009,6 +1038,7 @@ def _shared(key, lookup):
             _check_resume()
             if network == _network:
                 return result
+        interrupted += 1
     raise problems.mark(socket.gaierror(socket.EAI_AGAIN, "Network changed during DNS lookup"),
                         problems.NETWORK_CHANGED)
 
@@ -1078,9 +1108,7 @@ def _resolve_name(hostname, use_doh, log_q, custom_doh_url=None,
             if aaaa_outcome == _DNS_NODATA:
                 _neg_cache_put(cache_key, "noaddr", min(a_data, aaaa_data))
                 raise _negative_error(hostname, "noaddr")
-        raise problems.mark(socket.gaierror(
-            getattr(socket, "EAI_AGAIN", -3),
-            "custom DoH endpoint failed; no other DNS resolver was used"), problems.SECURE_DNS)
+        raise _lookup_error(hostname)
 
     deadline = time.monotonic() + RESOLVE_BUDGET
     # The A-side DoH pass gets at most half the budget, so a silently
@@ -1116,7 +1144,14 @@ def _resolve_name(hostname, use_doh, log_q, custom_doh_url=None,
     elif not allow_fallback:
         # Ordinary DNS is readable by the network, so it is never used
         # unless the user chose to allow it.
-        raise _secure_dns_error(hostname)
+        raise _lookup_error(hostname)
+    elif offline():
+        # Public DNS is out of reach too. The system may still know names on a
+        # network that has no internet access.
+        try:
+            return _system_lookup(hostname)
+        except socket.gaierror as exc:
+            raise _no_network_error(hostname) from exc
     else:
         log_q.put(events.make("dns_to_public", host=hostname))
 
@@ -1161,7 +1196,7 @@ def _resolve_name(hostname, use_doh, log_q, custom_doh_url=None,
         log_q.put(("DEBUG", f"DoH NODATA for {hostname} (A and AAAA) — no usable address"))
         raise _negative_error(hostname, "noaddr")
     if not allow_fallback:
-        raise _secure_dns_error(hostname)
+        raise _lookup_error(hostname)
     # An AAAA NODATA while the A pass transport-failed is NOT conclusive —
     # the A side was never authoritatively answered — so keep falling back.
     udp_aaaa = _resolve_via_public_udp(hostname, log_q, qtype=_DNS_TYPE_AAAA,

@@ -159,6 +159,9 @@ _SHOWN = {
     "failed_secure_dns": (
         ("WARNING", "site.test: secure DNS is unavailable"),
         None),
+    "failed_no_network": (
+        ("WARNING", "site.test: no network connection"),
+        None),
     "failed_private": (
         ("WARNING", "site.test: not opened, as its name points to this computer or a device on your network"),
         "site.test"),
@@ -285,6 +288,8 @@ _DETAILED = {
     "failed_dns_broken": (
         "ERROR", "Could not connect to site.test:8881 -> reason"),
     "failed_secure_dns": (
+        "ERROR", "Could not connect to site.test:8881 -> reason"),
+    "failed_no_network": (
         "ERROR", "Could not connect to site.test:8881 -> reason"),
     "failed_private": (
         "WARNING", "Could not connect to site.test:8881 -> reason"),

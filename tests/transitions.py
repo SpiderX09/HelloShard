@@ -45,15 +45,17 @@ def run(parent_namespace):
     def routes():
         return dns._family_usable(socket.AF_INET), dns._family_usable(socket.AF_INET6)
 
-    assert routes() == (False, False)
+    assert routes() == (False, False) and dns.offline()
 
     def connect_ipv4():
         ip("addr", "add", "192.0.2.4/32", "dev", "lo")
         ip("route", "add", "default", "dev", "lo", "src", "192.0.2.4")
+        assert not dns.offline(), "the new route was not seen at once"
         wait_for(lambda: routes() == (True, False), "IPv4 route not detected")
 
     def disconnect_ipv4():
         ip("addr", "del", "192.0.2.4/32", "dev", "lo")
+        assert dns.offline(), "the outage was not seen at once"
         wait_for(lambda: routes() == (False, False), "outage not detected")
 
     connect_ipv4()
@@ -78,6 +80,8 @@ def run(parent_namespace):
             ip("-6", "route", "add", "default", "dev", "lo", "src", "2001:db8::1")
             wait_for(lambda: routes() == (False, True), "IPv6 switch not detected")
             assert old.recv(1) == b"", "the socket with the lost address stayed open"
+            changed()               # the desktop signals one change several times
+            assert proxy.health()["ended"] == 1, "one connection was counted again"
             kept.sendall(b"b")
             assert other.recv(1) == b"b", "an unrelated connection was interrupted"
     check_interruption()
