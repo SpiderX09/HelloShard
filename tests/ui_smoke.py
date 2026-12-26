@@ -137,8 +137,9 @@ def steps():
     w._drain_log()
     assert w.problems_seen[problems.TIMEOUT] == 1
     report = w._diagnostic_report()
-    assert "connection timeout ×1" in report and "In any wording" not in report
+    assert "connection timeout ×1 (last under a minute ago)" in report and "In any wording" not in report
     assert "Secure DNS lookups: " in report and "Resources: " in report
+    assert "Resources at most: " in report
 
     for index in range(LOG_MAX_ENTRIES + 3):
         w.proxy.log_q.put(events.connect(f"example{index}.test", 443))

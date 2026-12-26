@@ -167,6 +167,135 @@ def test_lengths_of_time(seconds, text):
 
 
 def test_resources_are_those_of_this_process():
-    memory, threads, files = diagnostics._resources().split(", ")
+    usage = diagnostics.Usage()
+    now, most = usage.lines()
+    memory, threads, files = now.removeprefix("Resources: ").split(", ")
     assert int(memory.split()[0]) > 5 and int(threads.split()[0]) >= 1
     assert int(files.split()[0]) <= len(os.listdir("/proc/self/fd")) + 5
+    assert most.startswith("Resources at most: ")
+
+
+def test_resources_show_the_peak_and_the_start(monkeypatch):
+    clock, found = [0.0], [(200, 210, 20, 50)]
+    monkeypatch.setattr(diagnostics.time, "monotonic", lambda: clock[0])
+    monkeypatch.setattr(diagnostics, "_measure", lambda: found[0])
+    usage = diagnostics.Usage()
+
+    def at(seconds, *measured):
+        clock[0], found[0] = seconds, measured
+        usage.sample()
+
+    at(5, 220, 230, 300, 400)
+    at(5.2, 220, 230, 999, 999)             # looked a moment ago
+    assert len(usage.lines()) == 2          # too soon to say how it began
+    at(600, 240, 250, 40, 90)
+    at(9000, 260, 280, 30, 70)
+    assert usage.lines() == [
+        "Resources: 260 MB memory, 30 threads, 70 open files",
+        "Resources at most: 280 MB memory, 999 threads, 999 open files",
+        "Resources 10 min after launch: 240 MB memory, 40 threads, 90 open files"]
+    found[0] = None
+    usage.sample()
+    assert usage.lines() == ["Resources: unknown"]
+
+
+def test_running_time_tells_awake_from_asleep(place, monkeypatch):
+    app = server.ProxyServer()
+    health = app.health()
+    monkeypatch.setattr(app, "health", lambda: health)
+    health.update(running=23 * 60, asleep=9 * 3600 + 34 * 60)
+    assert "Running for: 23 min awake, 9 h 34 min asleep\n" in _report(app)
+    health["asleep"] = 2
+    assert "Running for: 23 min awake\n" in _report(app)
+
+
+def test_problems_say_when_they_last_happened():
+    report = diagnostics.report(
+        default_settings(), True, True, 1,
+        {problems.NO_NETWORK: 99, problems.TIMEOUT: 1, "secret.test": 2, "other": 1}, "GTK 4",
+        ages={problems.NO_NETWORK: 130, "secret.test": 5, "other": 7200})
+    assert report.endswith("Problems: connection timeout ×1, no network ×99 (last 2 min ago), "
+                           "other ×3 (last under a minute ago)")
+
+
+@pytest.fixture
+def clock(monkeypatch):
+    now = [1000.0]
+    monkeypatch.setattr(dns.time, "monotonic", lambda: now[0])
+    monkeypatch.setattr(dns, "_recovery", dns._Recovery())
+    monkeypatch.setattr(dns, "_doh_times", type(dns._doh_times)(maxlen=500))
+    monkeypatch.setattr(dns, "_doh_slowest", 0.0)
+    return now
+
+
+def test_answer_times(place, clock):
+    assert "Secure DNS answer time: not measured\n" in _report(server.ProxyServer())
+    for milliseconds in [40] * 18 + [120, 2500]:
+        dns._note_doh(True, clock[0] - milliseconds / 1000)
+    dns._note_doh(False, clock[0] - 9)      # a failure is no answer
+    assert ("Secure DNS answer time: typically 40 ms, 19 of 20 within 2.5 s, slowest 2.5 s\n"
+            in _report(server.ProxyServer()))
+
+
+def _asks(monkeypatch, clock, reply, offline=False, takes=0.0):
+    def get(*_args, **_kwargs):
+        clock[0] += takes
+        if reply is None:
+            raise OSError("no answer")
+        return 200, b"x" * 12
+    monkeypatch.setattr(dns, "_fragmented_https_get", get)
+    monkeypatch.setattr(dns, "_parse_dns_response",
+                        lambda *_args: (dns._DNS_OK, ("192.0.2.1", 60)))
+    monkeypatch.setattr(dns, "offline", lambda: offline)
+    monkeypatch.setattr(dns, "_skip_unroutable", lambda _host: False)
+    return dns._doh_lookup("a.test", "A", dns._DNS_TYPE_A, server.ActivityBuffer())
+
+
+def test_recovery_is_timed_from_the_first_lookup_with_a_network(place, clock, monkeypatch):
+    app = server.ProxyServer()
+    _asks(monkeypatch, clock, True)
+    assert dns.secure_dns_times()["recovery"][0] == 0       # nothing had changed
+    dns.clear_caches()
+    clock[0] += 500                                         # nobody looks anything up
+    _asks(monkeypatch, clock, None, offline=True)
+    clock[0] += 60                                          # the cable is still out
+    _asks(monkeypatch, clock, None)                         # connected, but no answer yet
+    clock[0] += 2
+    dns.clear_caches()                                      # the desktop repeats itself
+    _asks(monkeypatch, clock, True, takes=0.5)
+    assert dns.secure_dns_times()["recovery"] == (1, 2.5, 2.5)
+    _asks(monkeypatch, clock, True, takes=0.5)
+    assert ("Secure DNS back after a wake or network change: 1 time, last 2.5 s, slowest 2.5 s\n"
+            in _report(app))
+    dns.clear_caches()
+    _asks(monkeypatch, clock, True, takes=0.25)
+    assert dns.secure_dns_times()["recovery"] == (2, 0.25, 2.5)
+
+
+def test_starting_the_proxy_is_no_recovery(place, clock, monkeypatch):
+    dns.clear_caches()
+    dns.forget_recovery()
+    _asks(monkeypatch, clock, True)
+    assert dns.secure_dns_times()["recovery"][0] == 0
+
+
+def test_an_abandoned_lookup_is_no_recovery(place, clock):
+    dns.clear_caches()
+    dns._recovery.asked(clock[0])
+    token = dns._lookup_network.set(dns._network - 1)
+    try:
+        dns._note_doh(True, clock[0])
+    finally:
+        dns._lookup_network.reset(token)
+    assert dns.secure_dns_times()["recovery"][0] == 0
+
+
+def test_the_most_connections_at_once():
+    conns = server._Connections()
+    clients = [object() for _ in range(3)]
+    for client in clients:
+        conns.opened(client, [])
+    for client in clients:
+        conns.finished(client)
+    conns.opened(clients[0], [])
+    assert (conns.active, conns.most, conns.total) == (1, 3, 4)

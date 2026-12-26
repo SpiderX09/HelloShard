@@ -90,18 +90,22 @@ class ActivityPage:
         omitted, runs = self.proxy.log_q.drain(LOG_DRAIN_PER_TICK)
         for event, count in runs:
             if event[0] in ("WARNING", "ERROR"):
-                self.problems_seen[getattr(event, "problem", problems.OTHER)] += count
+                self._saw_problem(getattr(event, "problem", problems.OTHER), count)
             entry = self._wording(event)
             if entry is not None:
                 fresh.append((*entry, count, self._site_of(event)))
         if omitted:
             # Put the notice after this batch so a full buffer cannot
             # immediately push it out of the visible history.
-            self.problems_seen[problems.OMITTED] += omitted
+            self._saw_problem(problems.OMITTED, omitted)
             event = events.make("omitted", count=omitted)
             fresh.append((*self._wording(event), 1, None))
         if fresh:
             self._add_entries(fresh)
+
+    def _saw_problem(self, kind, count):
+        self.problems_seen[kind] += count
+        self.problems_at[kind] = time.clock_gettime(time.CLOCK_BOOTTIME)
 
     def _wording(self, event):
         """(level, text, English text) to list, or None to leave the event out."""
@@ -245,11 +249,13 @@ class ActivityPage:
         toolkit = (f"GTK {Gtk.get_major_version()}.{Gtk.get_minor_version()}, "
                    f"libadwaita {Adw.VERSION_S}")
         active, total = self.proxy.connections
+        now = time.clock_gettime(time.CLOCK_BOOTTIME)
         return diagnostics.report(
             settings, bool(session.url), self.state == ON,
             total, self.problems_seen, toolkit,
             len(learned.shared()), matches=matches, pending=session != current,
-            active=active, signing_in=self._signing_in, health=self.proxy.health())
+            active=active, signing_in=self._signing_in, health=self.proxy.health(),
+            usage=self.usage, ages={kind: now - at for kind, at in self.problems_at.items()})
 
     def _copy_diagnostics(self, *_args):
         self._drain_log()

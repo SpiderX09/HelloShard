@@ -96,3 +96,21 @@ jobs:
     steps:
       - id: deploy
         uses: actions/deploy-pages@d6db90164ac5ed86f2b6aed7e0febac5b3c0c03e # v4.0.5
+  verify:
+    name: Check what was published
+    # From the outside, the way users get it. It cannot undo a release, but a
+    # broken one is noticed at once.
+    needs: [release, pages]
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
+      - name: Install Flatpak
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y --no-install-recommends flatpak
+      - name: Check the release
+        env:
+          GH_TOKEN: ${{ github.token }}
+          # GitHub Pages can serve the previous version for ten minutes.
+          RELEASE_WAIT: "900"
+        run: bash packaging/verify-release.sh "$GITHUB_REF_NAME"

@@ -7,6 +7,7 @@ from __future__ import annotations
 
 import os
 import platform
+import time
 from pathlib import Path
 
 from helloshard import __version__, in_flatpak, problems as kinds, shaping
@@ -47,17 +48,66 @@ def _span(seconds):
     return f"{hours} h {minutes} min" if hours < 24 else f"{hours // 24} d {hours % 24} h"
 
 
-def _resources():
-    """Memory, threads and open files of HelloShard. Growth over days of use
-    would mean a leak."""
+def _duration(seconds):
+    return f"{seconds * 1000:.0f} ms" if seconds < 1 else f"{seconds:.1f} s"
+
+
+def _measure():
+    """(memory now, most memory so far, threads, open files) of HelloShard, or
+    None. Memory is in MB."""
     try:
         status = Path("/proc/self/status").read_text(encoding="ascii", errors="replace")
         fields = dict(line.split(":", 1) for line in status.splitlines() if ":" in line)
-        memory = int(fields["VmRSS"].split()[0]) // 1024
-        return (f"{memory} MB memory, {int(fields['Threads'])} threads, "
-                f"{len(os.listdir('/proc/self/fd'))} open files")
+        now, most = (int(fields[name].split()[0]) // 1024 for name in ("VmRSS", "VmHWM"))
+        return now, max(now, most), int(fields["Threads"]), len(os.listdir("/proc/self/fd"))
     except (OSError, ValueError, KeyError, IndexError):
-        return "unknown"
+        return None
+
+
+class Usage:
+    """What HelloShard uses, now and before. Growth over days of use would mean
+    a leak, so a report also gives the peak and how it was soon after launch."""
+
+    EARLY = 600             # seconds awake
+    _EVERY = 1.0            # seconds between looks for a peak
+
+    def __init__(self):
+        self._began = self._looked = time.monotonic()
+        self._threads = self._files = 0
+        self._early = None
+
+    def sample(self):
+        """Called several times a second. Shorter peaks can be missed."""
+        now = time.monotonic()
+        if now - self._looked >= self._EVERY:
+            self._looked = now
+            self._look(now)
+
+    def _look(self, now):
+        found = _measure()
+        if found is not None:
+            memory, _most, threads, files = found
+            self._threads = max(self._threads, threads)
+            self._files = max(self._files, files)
+            if self._early is None and now - self._began >= self.EARLY:
+                self._early = memory, threads, files
+        return found
+
+    def lines(self):
+        found = self._look(time.monotonic())
+        if found is None:
+            return ["Resources: unknown"]
+        memory, most, threads, files = found
+        lines = [f"Resources: {self._shown(memory, threads, files)}",
+                 f"Resources at most: {self._shown(most, self._threads, self._files)}"]
+        if self._early is not None:
+            lines.append(f"Resources {self.EARLY // 60} min after launch: "
+                         f"{self._shown(*self._early)}")
+        return lines
+
+    @staticmethod
+    def _shown(memory, threads, files):
+        return f"{memory} MB memory, {threads} threads, {files} open files"
 
 
 def _health(health):
@@ -68,31 +118,56 @@ def _health(health):
     lookups = f"{health['answered']} answered, {health['failed']} failed"
     if health["failing"]:
         lookups += f", the last {health['failing']} in a row"
+    if running is None:
+        since = "not running"
+    else:
+        since = _span(running) + " awake"
+        if health["asleep"] >= 60:
+            since += f", {_span(health['asleep'])} asleep"
+    times = health["times"]
+    speed = "not measured"
+    if times["typical"] is not None:
+        speed = (f"typically {_duration(times['typical'])}, 19 of 20 within "
+                 f"{_duration(times['most'])}, slowest {_duration(times['slowest'])}")
+    count, last, slowest = times["recovery"]
+    recovery = "not measured"
+    if count:
+        recovery = f"{count} time{'s' * (count > 1)}, last {_duration(last)}, slowest {_duration(slowest)}"
     return [
-        f"Running for: {'not running' if running is None else _span(running)}",
+        f"Running for: {since}",
         f"Secure DNS lookups: {lookups}",
+        f"Secure DNS answer time: {speed}",
+        f"Secure DNS back after a wake or network change: {recovery}",
         f"Network: {health['network']}",
         f"Network changes: {changes}",
         f"Wakes from sleep: {health['wakes']}",
         f"Connections ended by network changes: {health['ended']}",
-        f"Resources: {_resources()}",
     ]
 
 
 def report(settings, custom_resolver, running, total, problems, toolkit, remembered=0,
-           *, matches=None, pending=False, active=0, signing_in=False, health=None):
+           *, matches=None, pending=False, active=0, signing_in=False, health=None,
+           usage=None, ages=None):
     """`problems` maps each kind in problems.py to its count. `remembered` is how many sites
     Automatic keeps a method for: the count only, never the sites. `health` is
-    what ProxyServer.health() gives."""
+    what ProxyServer.health() gives, `usage` a Usage. `ages` maps kinds of problem
+    to the seconds since each last happened."""
     def onoff(value):
         return "on" if value else "off"
 
     # Only fixed category labels may enter the clipboard, even if a caller
     # accidentally passes a raw log line as a problem key.
-    counts = {}
+    counts, last = {}, {}
     for kind, count in problems.items():
         label = kind if kind in kinds.ALL else kinds.OTHER
         counts[label] = counts.get(label, 0) + count
+        if ages and kind in ages:
+            last[label] = min(last.get(label, ages[kind]), ages[kind])
+
+    def seen(kind):
+        when = f" (last {_span(last[kind])} ago)" if kind in last else ""
+        return f"{kind} ×{counts[kind]}{when}"
+
     method = settings["method"]
     route = "unknown" if matches is None else ("matches" if matches else "changed")
     lines = [
@@ -101,7 +176,8 @@ def report(settings, custom_resolver, running, total, problems, toolkit, remembe
         f"Desktop: {os.environ.get('XDG_CURRENT_DESKTOP', 'unknown')}"
         f" ({os.environ.get('XDG_SESSION_TYPE', 'unknown')})",
         f"Python: {platform.python_version()}, {toolkit}",
-        f"Proxy: {onoff(running)}, {total} connections, {active} active",
+        f"Proxy: {onoff(running)}, {total} connections, {active} active"
+        + (f", {health['most']} at most" if health else ""),
         f"GNOME HTTP/HTTPS proxy: {route if running else 'not checked'}",
         f"Pending restart: {'yes' if pending else 'no'}",
         f"Method: {shaping.METHODS[method][0]}, piece size {settings['fragment']}",
@@ -112,7 +188,7 @@ def report(settings, custom_resolver, running, total, problems, toolkit, remembe
         f"Ordinary DNS as backup: {onoff(settings['dns_fallback'])}",
         f"Custom resolver: {'yes' if custom_resolver else 'no'}",
         *(_health(health) if health else ()),
-        "Problems: " + (", ".join(f"{kind} ×{count}" for kind, count
-                                  in sorted(counts.items())) or "none"),
+        *(usage.lines() if usage else ()),
+        "Problems: " + (", ".join(map(seen, sorted(counts))) or "none"),
     ]
     return "\n".join(lines)

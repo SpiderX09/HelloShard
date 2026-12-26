@@ -65,6 +65,8 @@ jobs:
           sudo sysctl -w kernel.apparmor_restrict_unprivileged_userns=0
       - name: Test reconnects and IPv4 to IPv6 transitions in isolation
         run: /usr/bin/python3 tests/transitions.py
+      - name: Replay sleep and network switches that caused trouble before
+        run: /usr/bin/python3 tests/network_replay.py
       - name: Check what really goes over the wire, and simulated filters
         env:
           HELLOSHARD_NEED_NETNS: "1"
