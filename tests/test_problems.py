@@ -218,6 +218,28 @@ def test_problems_say_when_they_last_happened():
                            "other ×3 (last under a minute ago)")
 
 
+def test_problems_say_how_many_sites_but_not_which(monkeypatch):
+    one, several, many = diagnostics.Sites(), diagnostics.Sites(), diagnostics.Sites()
+    one.add("Video.secret.test", 300)
+    one.add("video.secret.test.", 9)
+    several.add("a.secret.test", 5)
+    several.add("b.secret.test", 40)
+    monkeypatch.setattr(diagnostics.Sites, "MOST", 2)
+    for name, count in ("a", 1), ("b", 2), ("c", 99), ("a", 3):
+        many.add(name, count)
+    report = diagnostics.report(
+        default_settings(), True, True, 1,
+        {problems.NO_METHOD: 309, problems.TIMEOUT: 45, problems.REFUSED: 105, "secret.test": 1},
+        "GTK 4", ages={problems.NO_METHOD: 130},
+        sites={problems.NO_METHOD: one, problems.TIMEOUT: several, problems.REFUSED: many,
+               "secret.test": one})
+    assert report.endswith(
+        "Problems: connection refused ×105 (2+ sites, one of them ×4), "
+        "connection timeout ×45 (2 sites, one of them ×40), "
+        "no method worked ×309 (1 site; last 2 min ago), other ×1")
+    assert "secret" not in report and "secret" not in repr(vars(one))
+
+
 @pytest.fixture
 def clock(monkeypatch):
     now = [1000.0]

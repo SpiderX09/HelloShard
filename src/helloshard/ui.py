@@ -8,7 +8,7 @@ import signal
 import sys
 import threading
 import time
-from collections import Counter
+from collections import Counter, defaultdict
 
 import gi
 
@@ -86,6 +86,7 @@ class Window(ActivityPage, SettingsPage, SkipListGroup, AppsGroup, FindWhatWorks
         self._update_check_failed = False
         self.problems_seen = Counter()
         self.problems_at = {}       # when each kind was last seen, by BOOTTIME
+        self.problem_sites = defaultdict(diagnostics.Sites)
         self.usage = diagnostics.Usage()
 
         self.settings = load_linux_settings() or default_settings()

@@ -93,6 +93,11 @@
     <control>touch</control>
   </supports>
   <releases>
+    <release version="2.29.1" date="2026-12-26">
+      <description>
+        <p>Copy diagnostics says how many sites each kind of problem concerned, without naming them.</p>
+      </description>
+    </release>
     <release version="2.29.0" date="2026-12-26">
       <description>
         <p>Copy diagnostics says more: how quickly secure DNS answers and recovers after sleep, the most HelloShard has used at once, and when each problem last happened.</p>

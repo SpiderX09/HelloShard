@@ -6,6 +6,14 @@ for its history. The Linux application has been rebranded from SNIper to
 HelloShard; saved preferences and proxy recovery files retain their old paths
 to keep existing installations working.
 
+## 2.29.1 — 2026-12-26
+
+### Added
+
+- **Copy diagnostics** says how many sites each kind of problem concerned, and
+  how often the worst of them, but never which ones. This tells one broken
+  server from a wider problem.
+
 ## 2.29.0 — 2026-12-26
 
 ### Added
