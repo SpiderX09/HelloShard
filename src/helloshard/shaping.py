@@ -12,7 +12,7 @@ import struct
 import termios
 import time
 
-from helloshard.i18n import N_, _, ngettext
+from helloshard.i18n import N_, Text, _, ngettext
 
 PIECES, SPLIT_NAME, RECORDS, RECORDS_PIECES, AUTO = range(5)
 
@@ -48,6 +48,14 @@ def describe(method, frag):
         return ngettext("{method}, {size} byte", "{method}, {size} bytes", frag).format(
             method=title(method), size=frag)
     return title(method)
+
+
+def name(method, frag):
+    """For Activity, which is shown in the user's language and copied in English."""
+    title = Text(METHODS[method][0])
+    if method in USES_PIECE_SIZE:
+        return Text(N_("{method} ({size} B)"), method=title, size=frag)
+    return title
 
 
 def key(method, frag):

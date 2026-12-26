@@ -29,10 +29,11 @@ _DEFAULT_ICON = ("dialog-information-symbolic", "dim-label")
 
 
 class LogEntry(GObject.Object):
-    def __init__(self, level, text, count=1, site=None):
+    def __init__(self, level, text, english, count=1, site=None):
         super().__init__()
         self.level = level
         self.text = text
+        self.english = english  # what is copied, for bug reports
         self.count = count
         self.site = site        # what its menu is about, if it has one
         self.time = time.strftime("%H:%M:%S")
@@ -61,13 +62,13 @@ class ActivityPage:
         self.problems = Gtk.ToggleButton(icon_name="dialog-warning-symbolic",
                                          tooltip_text=_("Show Only Problems"))
         self.problems.connect("toggled", lambda *_args: self._refilter())
-        copy = Gtk.Button(icon_name="edit-copy-symbolic", tooltip_text=_("Copy Log"))
-        copy.connect("clicked", self._copy_log)
-        clear = Gtk.Button(icon_name="user-trash-symbolic", tooltip_text=_("Clear Log"))
-        clear.connect("clicked", lambda *_args: self.log.remove_all())
+        self.copy_log = Gtk.Button(icon_name="edit-copy-symbolic", tooltip_text=_("Copy Log"))
+        self.copy_log.connect("clicked", self._copy_log)
+        self.clear_log = Gtk.Button(icon_name="user-trash-symbolic", tooltip_text=_("Clear Log"))
+        self.clear_log.connect("clicked", self._clear_log)
         tools = Gtk.Box(spacing=6)
         tools.append(self.search)
-        for widget in (self.problems, copy, clear):
+        for widget in (self.problems, self.copy_log, self.clear_log):
             tools.append(name_control(widget))
 
         self.log_empty = Adw.StatusPage(icon_name="view-list-symbolic", vexpand=True)
@@ -90,16 +91,24 @@ class ActivityPage:
         for event, count in runs:
             if event[0] in ("WARNING", "ERROR"):
                 self.problems_seen[getattr(event, "problem", problems.OTHER)] += count
-            entry = event if self.settings["verbose"] else events.shown(event)
+            entry = self._wording(event)
             if entry is not None:
                 fresh.append((*entry, count, self._site_of(event)))
         if omitted:
             # Put the notice after this batch so a full buffer cannot
             # immediately push it out of the visible history.
             self.problems_seen[problems.OMITTED] += omitted
-            fresh.append((*events.make("omitted", count=omitted), 1, None))
+            event = events.make("omitted", count=omitted)
+            fresh.append((*self._wording(event), 1, None))
         if fresh:
             self._add_entries(fresh)
+
+    def _wording(self, event):
+        """(level, text, English text) to list, or None to leave the event out."""
+        if self.settings["verbose"]:
+            return (*event, event[1])
+        english = events.shown(event)
+        return english and (*events.shown(event, translate=True), english[1])
 
     def _log(self, kind, **fields):
         """Add a message of the window's own."""
@@ -113,22 +122,22 @@ class ActivityPage:
         return skiplist.clean(site) if site else None
 
     def _add_entries(self, entries):
-        """Add (level, text, count, site) runs, oldest first. Repeats become one counted
-        entry, since browsers open many connections to the same site."""
+        """Add (level, text, english, count, site) runs, oldest first. Repeats become one
+        counted entry, since browsers open many connections to the same site."""
         newest = self.log.get_item(0)
         replace = 0
         added = []
-        for level, text, count, site in entries:
+        for level, text, english, count, site in entries:
             last = added[-1] if added else newest
             if last is not None and (last.level, last.text) == (level, text):
-                merged = LogEntry(level, text, last.count + count, site)
+                merged = LogEntry(level, text, english, last.count + count, site)
                 if added:
                     added[-1] = merged
                 else:
                     added.append(merged)
                     replace = 1
             else:
-                added.append(LogEntry(level, text, count, site))
+                added.append(LogEntry(level, text, english, count, site))
         self.log.splice(0, replace, added[::-1])
         excess = self.log.get_n_items() - LOG_MAX_ENTRIES
         if excess > 0:
@@ -137,7 +146,7 @@ class ActivityPage:
     def _log_matches(self, entry):
         if self.problems.get_active() and entry.level not in ("WARNING", "ERROR"):
             return False
-        return self.search.get_text().strip().lower() in entry.text.lower()
+        return self.search.get_text().strip().casefold() in entry.text.casefold()
 
     def _refilter(self):
         self.log_filter.changed(Gtk.FilterChange.DIFFERENT)
@@ -146,6 +155,8 @@ class ActivityPage:
     def _update_log_page(self):
         if not hasattr(self, "log_pages"):
             return
+        self.copy_log.set_sensitive(self.log_view.get_n_items() > 0)
+        self.clear_log.set_sensitive(self.log.get_n_items() > 0)
         if self.log_view.get_n_items():
             self.log_pages.set_visible_child_name("list")
             return
@@ -184,7 +195,7 @@ class ActivityPage:
             severity, entry.text, f"×{entry.count}" if entry.count > 1 else "", entry.time) if part))
         row.icon.set_from_icon_name(icon)
         row.icon.set_css_classes([style])
-        row.text.set_label(entry.text.removeprefix("→").strip())
+        row.text.set_label(entry.text)
         row.count.set_label(f"×{entry.count}" if entry.count > 1 else "")
         row.time.set_label(entry.time)
         site = entry.site
@@ -202,12 +213,26 @@ class ActivityPage:
             row.more.set_menu_model(menu)
 
     def _copy_log(self, *_args):
+        """Copy the listed entries, in English like the diagnostics."""
         entries = [self.log_view.get_item(i)
                    for i in range(self.log_view.get_n_items() - 1, -1, -1)]
         self.get_clipboard().set("\n".join(
-            f"{e.time}  {e.level:<7}  {e.text}"
+            f"{e.time}  {e.level:<7}  {e.english}"
             + (f"  (×{e.count})" if e.count > 1 else "") for e in entries))
         self._toast(_("Log copied"))
+
+    def _clear_log(self, *_args):
+        cleared = list(self.log)
+        self.log.remove_all()
+
+        def undo(*_args):
+            # Newer entries may have arrived in the meantime.
+            self.log.splice(self.log.get_n_items(), 0,
+                            cleared[:max(0, LOG_MAX_ENTRIES - self.log.get_n_items())])
+
+        toast = Adw.Toast(title=_("Log cleared"), button_label=_("Undo"))
+        toast.connect("button-clicked", undo)
+        self.toasts.add_toast(toast)
 
     def _diagnostic_report(self):
         current = self._session_settings()

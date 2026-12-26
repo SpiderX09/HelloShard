@@ -11,6 +11,7 @@ from gi.repository import Adw, GLib, Gtk  # noqa: E402
 
 from helloshard import skiplist  # noqa: E402
 from helloshard.i18n import _  # noqa: E402
+from helloshard.widgets import mark_invalid  # noqa: E402
 
 
 class SkipListGroup:
@@ -57,9 +58,9 @@ class SkipListGroup:
     def _on_skip_entry(self, *_args):
         if self.skip_site(self.skip_entry.get_text()):
             self.skip_entry.set_text("")
-            self.skip_entry.remove_css_class("error")
+            mark_invalid(self.skip_entry, False)
         else:
-            self.skip_entry.add_css_class("error")
+            mark_invalid(self.skip_entry, True)
 
     def skip_site(self, text):
         """Add a site to the list. False, with a message, if it cannot be."""

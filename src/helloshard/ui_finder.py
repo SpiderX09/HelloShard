@@ -12,7 +12,7 @@ from gi.repository import Adw, GLib, Gtk, Pango  # noqa: E402
 
 from helloshard import apps, finder, learned, problems, shaping  # noqa: E402
 from helloshard.i18n import _  # noqa: E402
-from helloshard.widgets import name_control, ON  # noqa: E402
+from helloshard.widgets import mark_invalid, name_control, ON  # noqa: E402
 
 
 class FindWhatWorks:
@@ -250,10 +250,14 @@ class FindWhatWorks:
         def run_test(*_args):
             name = finder.clean_site(site.get_text())
             if name is None:
-                site.add_css_class("error")
-                self._toast(_("Enter a site name, such as example.org"))
+                mark_invalid(site, True)
+                test.remove_css_class("suggested-action")     # it would turn red
+                # Here, as a toast would be behind this dialog.
+                results.set_visible(False)
+                present_result(_("Enter a site name, such as example.org"), "", False)
                 return
-            site.remove_css_class("error")
+            mark_invalid(site, False)
+            test.add_css_class("suggested-action")
             site.set_text(name)
             state["search"] += 1
             search = state["search"]

@@ -229,3 +229,24 @@ def ngettext(singular, plural, n):
 def N_(message):
     """Marks text for translation without translating it yet."""
     return message
+
+
+class Text:
+    """A marked text and its values, for what is shown in the user's language
+    but copied into bug reports in English. str() gives the English."""
+
+    def __init__(self, message, **values):
+        self.message = message
+        self.values = values
+
+    def __str__(self):
+        return self.message.format(**self.values)
+
+    def translated(self):
+        return _(self.message).format(
+            **{name: local(value) for name, value in self.values.items()})
+
+
+def local(value):
+    """`value` in the user's language, if it is a Text."""
+    return value.translated() if isinstance(value, Text) else value

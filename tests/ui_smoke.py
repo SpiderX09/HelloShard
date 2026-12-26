@@ -107,6 +107,8 @@ def steps():
     w.lookup_action("shortcuts").activate(None)
     yield from until(lambda: dialogs() is not None)
     assert dialogs().get_title() == _("Keyboard Shortcuts")
+    toggle = find_widget(dialogs(), Adw.ActionRow)
+    assert Gtk.test_accessible_has_property(toggle, Gtk.AccessibleProperty.LABEL)
     # Adwaita 1.5 can ignore close() during the opening transition.
     yield 350
     dialogs().close()
@@ -144,13 +146,34 @@ def steps():
         w._drain_log()
     assert w.log.get_n_items() == LOG_MAX_ENTRIES
     assert w.problems_seen["activity events omitted"] == 3
-    assert any("Omitted 3 older events" in row.text for row in w.log)
+    omitted = _("Too much activity to show. Older events left out: {count}").format(count=3)
+    assert any(row.text == omitted for row in w.log)
+
+    # The list follows the language. A copied log is English for bug reports.
+    w.clear_log.emit("clicked")
+    assert w.log.get_n_items() == 0
+    assert not w.copy_log.get_sensitive() and not w.clear_log.get_sensitive()
+    w.proxy.log_q.put(events.make("retry", host="words.test",
+                                  method=shaping.name(shaping.SPLIT_NAME, 2),
+                                  next=shaping.name(shaping.PIECES, 2)))
+    w._drain_log()
+    row = w.log.get_item(0)
+    small = _("{method} ({size} B)").format(method=_("Small pieces"), size=2)
+    assert row.text == _("{host}: {method} got no answer, trying {next}").format(
+        host="words.test", method=_("Name split"), next=small)
+    copied = []
+    w.get_clipboard = lambda: type("Clipboard", (), {"set": lambda _self, text: copied.append(text)})()
+    w.copy_log.emit("clicked")
+    del w.get_clipboard
+    assert copied[0].endswith(
+        "words.test: Name split got no answer, trying Small pieces (2 B)"), copied
+    assert w.clear_log.get_sensitive()
     w.log.remove_all()
 
     # A row with a menu is taller than its text; the icon and time stay level.
     w.proxy.log_q.put(events.connect("level.test", 443))
     w._drain_log()
-    site = w.log.get_item(0).text.removeprefix("→").strip()
+    site = w.log.get_item(0).text
     w.stack.set_visible_child_name("activity")
     yield from until(lambda: (label := find_widget(w.log_pages, Gtk.Label, site))
                      and label.get_height() > 0)
@@ -334,6 +357,12 @@ def steps():
         assert find_widget(result, Gtk.Label, title)
         assert find_widget(result, Gtk.Label, detail)
         assert use.is_ancestor(result) and use.get_visible() == offer
+
+    # A mistake is explained in the dialog, where it can be seen.
+    entry.set_text("not a site")
+    entry.emit("entry-activated")
+    assert find_widget(dialog, Gtk.Label, _("Enter a site name, such as example.org"))
+    assert entry.has_css_class("error") and entry.get_sensitive()
 
     yield from verify_result((finder.DIRECT, finder.ORDINARY),
                              _("The site’s home address replied without HelloShard"),

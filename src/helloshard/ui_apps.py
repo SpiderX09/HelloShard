@@ -107,6 +107,8 @@ class AppsGroup:
         listbox.set_filter_func(
             lambda row: search.get_text().casefold()
             in row.app_info.get_display_name().casefold())
+        listbox.set_placeholder(Gtk.Label(label=_("No Matches"), margin_top=18,
+                                          margin_bottom=18, css_classes=["dim-label"]))
         search.connect("search-changed", lambda *_args: listbox.invalidate_filter())
         box = Gtk.Box(orientation=Gtk.Orientation.VERTICAL, spacing=12,
                       margin_top=6, margin_bottom=18, margin_start=12, margin_end=12)

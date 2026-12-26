@@ -21,6 +21,8 @@ Open **Keyboard Shortcuts** in the main menu to see the keys available in the ap
 
 Activity keeps the most recent 2,000 rows in memory. Consecutive identical messages share a row with a repeat count. While the window catches up, another 2,000 groups of messages can wait. If that buffer fills, Activity reports how many older events were omitted. Diagnostics count omitted events separately because the individual details are gone. Connections continue normally.
 
+**Copy Log** copies the rows you see, in English whatever language HelloShard uses, so a bug report reads the same for everyone. Search or press **Show Only Problems** first to copy only those rows. **Clear Log** can be undone for a few seconds.
+
 ## Settings
 
 | Setting | Default | When to change it |
@@ -35,7 +37,7 @@ Activity keeps the most recent 2,000 rows in memory. Consecutive identical messa
 | Language | Same as the system | To use HelloShard in another language than your desktop. It changes when HelloShard opens again; **Restart Now** does that for you, and turns the proxy back on if it was on. |
 | Turn on at login | Off | To start the proxy in the background when you log in. |
 | Check for updates | On | After setup, the app checks GitHub at startup and every 24 hours while running, through the proxy while it is on. A check that fails says so here, and is repeated when you turn the proxy on. Turn this off to stop those checks. |
-| Detailed activity | Off | When tracking down a problem. |
+| Detailed activity | Off | When tracking down a problem. It shows every internal event, always in English. |
 
 You can change settings while the proxy is on. HelloShard offers to restart it when a change needs that.
 
@@ -277,7 +279,7 @@ Its settings are in `~/.var/app/io.github.SpiderX09.HelloShard/config/sniper/`, 
 | `src/helloshard/app.py` | Startup and command-line options |
 | `src/helloshard/server.py` | The listening server and session lifecycle |
 | `src/helloshard/activity.py` | Bounded Activity buffer shared by proxy workers and the window |
-| `src/helloshard/events.py` | Every message Activity can show |
+| `src/helloshard/events.py` | Every message Activity can show, marked for translation |
 | `src/helloshard/problems.py` | The kinds of problem that diagnostics count, apart from their wording |
 | `src/helloshard/proxy.py` | One connection: parsing, splitting, relaying |
 | `src/helloshard/shaping.py` | The ways to split a ClientHello |
@@ -334,7 +336,7 @@ HelloShard follows your desktop's language, or the one chosen in **Settings → 
 
 The chosen language also applies to GTK's own texts in HelloShard's window. Apps opened through HelloShard keep your desktop's language. The choice is kept in `~/.config/sniper/language.json`.
 
-The activity log and **Copy diagnostics** stay in English, so bug reports read the same for everyone.
+Activity follows the language too. **Detailed activity**, **Copy Log** and **Copy diagnostics** stay in English, so bug reports read the same for everyone. Some reasons that come from the system, such as in “Could not start”, may be in another language than the rest.
 
 Each language is one file in `src/helloshard/po/`, in the standard gettext `.po` format that editors such as Poedit and GNOME Translation Editor open. To add one, for example French:
 
@@ -351,7 +353,7 @@ When you change interface text in the code, run `python3 packaging/translations.
 ## Making a release
 
 1. Set the new version in `src/helloshard/__init__.py`, `packaging/debian/control`, the README's install steps, `CHANGELOG.md` and the releases in `packaging/io.github.SpiderX09.HelloShard.metainfo.xml`.
-2. Once the change is on `main` and its tests pass, push a tag: `git tag v2.27.0 && git push origin v2.27.0`.
+2. Once the change is on `main` and its tests pass, push a tag: `git tag v2.28.0 && git push origin v2.28.0`.
 
 GitHub then tests it, builds the package and the Flatpak, publishes the release and updates the apt repository. The repository lives in a release named `apt`, a prerelease that is never marked latest, because networks that block GitHub Pages usually still allow GitHub release downloads. A copy also goes to GitHub Pages for 2.2.0, which pointed there. The repository is signed with the key in the `APT_SIGNING_KEY` secret. Its public half is `packaging/apt/helloshard-archive-keyring.asc`, which the package installs, and the release fails if the two do not match.
 

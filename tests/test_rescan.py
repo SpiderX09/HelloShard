@@ -40,7 +40,7 @@ def test_an_impossible_name_reads_well():
     with pytest.raises(OSError) as error:
         dns._check_name("a..b")
     assert events.shown(events.failed("a..b", 443, error.value)) == (
-        "WARNING", "a..b — not a valid site name")
+        "WARNING", "a..b: not a valid site name")
 
 
 # ── Names in other alphabets ─────────────────────────────────────────────────
