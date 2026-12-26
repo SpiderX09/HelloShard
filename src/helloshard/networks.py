@@ -53,6 +53,13 @@ def link():
     return ""
 
 
+def same(one, other):
+    """Whether two (current(), link()) pairs are of one network."""
+    if ":" in one[0] and ":" in other[0]:       # both routers are known
+        return one[0] == other[0]
+    return one[1] == other[1]
+
+
 def ipv6_neighbours():
     """The IPv6 networks this computer is directly on. Devices there have public
     addresses, yet the router's firewall does not stand between them and us."""

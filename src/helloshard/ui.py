@@ -20,7 +20,8 @@ from gi.repository import Adw, Gdk, Gio, GLib, GObject, Gtk, Pango  # noqa: E402
 
 from helloshard import APP_ID, REPOSITORY, __version__  # noqa: E402
 from helloshard import (  # noqa: E402
-    apps, autostart, diagnostics, finder, learned, networks, shaping, signin, skiplist, updates)
+    apps, autostart, diagnostics, finder, learned, networks, problems, shaping, signin, skiplist,
+    updates)
 from helloshard import i18n  # noqa: E402
 from helloshard.i18n import _, ngettext  # noqa: E402
 from helloshard.dns import (  # noqa: E402
@@ -833,7 +834,7 @@ class Window(Adw.ApplicationWindow):
             self._toast(_("Could not change this: {error}").format(error=exc))
 
     def _login_denied(self, reason):
-        self._log("WARNING", f"No login entry: {reason}")
+        self._log("WARNING", f"No login entry: {reason}", problems.LOGIN_ENTRY)
         self._toast(_("HelloShard is not allowed to start at login. You can allow "
                       "it in GNOME Settings, under Apps."), seconds=8)
 
@@ -844,9 +845,10 @@ class Window(Adw.ApplicationWindow):
             self._login_entry_asked = True
             try:
                 autostart.request_login_entry(
-                    lambda reason: self._log("WARNING", f"No login entry: {reason}"))
+                    lambda reason: self._log("WARNING", f"No login entry: {reason}",
+                                             problems.LOGIN_ENTRY))
             except OSError as exc:
-                self._log("WARNING", f"No login entry: {exc}")
+                self._log("WARNING", f"No login entry: {exc}", problems.LOGIN_ENTRY)
 
     def show_welcome(self):
         """Once, before anything else. Nothing is turned on by itself."""
@@ -1058,18 +1060,18 @@ class Window(Adw.ApplicationWindow):
             if error is not None:
                 results.set_visible(False)
                 title = _("Could not look up {site}").format(site=name)
-                reason = diagnostics.classify(str(error))
-                if reason == "site does not exist":
+                reason = problems.of(error)
+                if reason == problems.SITE_MISSING:
                     text = _("DNS reported that this name does not exist. Check the spelling.")
-                elif reason == "site has no address":
+                elif reason == problems.NO_ADDRESS:
                     text = _("DNS returned no IPv4 or IPv6 address for this name.")
-                elif reason == "secure DNS unavailable":
+                elif reason == problems.SECURE_DNS:
                     title = _("Secure DNS lookup failed")
                     text = _("Check your connection and resolver settings. No connection methods were tested.")
-                elif reason == "no route":
+                elif reason == problems.NO_ROUTE:
                     title = _("No route to the address")
                     text = _("DNS found an address, but your network has no route to it.")
-                elif reason == "private address refused":
+                elif reason == problems.PRIVATE:
                     title = _("Not opened for your safety")
                     text = _("This name points to your computer or a device on your network. "
                              "If you expect that, let the site skip HelloShard.")
@@ -1381,7 +1383,7 @@ class Window(Adw.ApplicationWindow):
     def _started(self, error, wanted):
         if error is not None:
             message = describe_start_error(error, wanted[0])
-            self._log("ERROR", f"Could not start: {message}")
+            self._log("ERROR", f"Could not start: {message}", problems.START)
             self._set_state(OFF)
             self.present()        # it may have been starting in the background
             self._toast(message, seconds=8)
@@ -1411,7 +1413,7 @@ class Window(Adw.ApplicationWindow):
         self.running_with = None
         self.restore_failed = error is not None
         if error is not None:
-            self._log("ERROR", f"Could not restore proxy settings: {error}")
+            self._log("ERROR", f"Could not restore proxy settings: {error}", problems.RESTORE)
         self._set_state(OFF)
         then, self._after_stop = self._after_stop, None
         if then is not None:
@@ -1598,7 +1600,7 @@ class Window(Adw.ApplicationWindow):
     # ── Periodic update ──────────────────────────────────────────────────────
     def _network_changed(self, *_args, resumed=False):
         clear_caches(resume_only=resumed)
-        self.proxy.network_changed()
+        self.proxy.network_changed(resumed)
         self._watch_dns()
         self._watch_sign_in()
 
@@ -1636,9 +1638,10 @@ class Window(Adw.ApplicationWindow):
     def _drain_log(self):
         fresh = []
         omitted, runs = self.proxy.log_q.drain(LOG_DRAIN_PER_TICK)
-        for (level, msg), count in runs:
+        for event, count in runs:
+            level, msg = event
             if level in ("WARNING", "ERROR"):
-                self.problems_seen[diagnostics.classify(msg)] += count
+                self.problems_seen[getattr(event, "problem", problems.OTHER)] += count
             entry = ((level, msg) if self.settings["verbose"]
                      else friendly_format(level, msg))
             if entry is not None:
@@ -1646,15 +1649,15 @@ class Window(Adw.ApplicationWindow):
         if omitted:
             # Put the notice after this batch so a full buffer cannot
             # immediately push it out of the visible history.
-            self.problems_seen["activity events omitted"] += omitted
+            self.problems_seen[problems.OMITTED] += omitted
             fresh.append(("INFO", f"Activity backlog full. Omitted {omitted:,} older events.", 1))
         if fresh:
             self._add_entries(fresh)
 
-    def _log(self, level, text):
+    def _log(self, level, text, problem=problems.OTHER):
         self._drain_log()          # keep events in the order they happened
         if level in ("WARNING", "ERROR"):
-            self.problems_seen[diagnostics.classify(text)] += 1
+            self.problems_seen[problem] += 1
         self._add_entries([(level, text, 1)])
 
     def _add_entries(self, entries):
@@ -1778,7 +1781,7 @@ class Window(Adw.ApplicationWindow):
             settings, bool(session.url), self.state == ON,
             total, self.problems_seen, toolkit,
             len(learned.shared()), matches=matches, pending=session != current,
-            active=active, signing_in=self._signing_in)
+            active=active, signing_in=self._signing_in, health=self.proxy.health())
 
     def _copy_diagnostics(self, *_args):
         self._drain_log()

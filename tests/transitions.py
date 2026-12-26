@@ -1,6 +1,6 @@
 """Exercise actual route changes without touching the desktop's network.
 
-Run python3 tests/transitions.py on Linux with iproute2, PyGObject and
+Run python3 tests/transitions.py on Linux with iproute2, sch_netem, PyGObject and
 unprivileged network namespaces. Change only the child’s private loopback
 addresses and routes.
 """
@@ -80,9 +80,54 @@ def run(parent_namespace):
             assert old.recv(1) == b"", "the socket with the lost address stayed open"
             kept.sendall(b"b")
             assert other.recv(1) == b"b", "an unrelated connection was interrupted"
+    check_interruption()
     check_sign_in(ip)
-    print("Isolated network test passed: offline, IPv4, reconnect, IPv6, stream retention "
-          "and Wi-Fi sign-in")
+    print("Isolated network test passed: offline, IPv4, reconnect, IPv6, stream retention, "
+          "Wi-Fi sign-in and a broken link")
+
+
+def check_interruption():
+    """The connection dies for a while without the desktop noticing: no address
+    or route changes. A download goes on afterwards, and new sites open."""
+    from unittest.mock import patch
+    from endurance import BLOCK, transfer, tunnel
+    from helloshard import server
+
+    def lose_everything(verb):
+        subprocess.run(["tc", "qdisc", verb, "dev", "lo", "root",
+                        *(["netem", "loss", "100%"] if verb == "add" else [])],
+                       check=True, timeout=5)
+
+    proxy = server.ProxyServer()
+    proxy.skip = ()
+    with patch("helloshard.server.proxy_enable", return_value=None), \
+            patch("helloshard.server.proxy_restore", return_value="restored"):
+        proxy.start(0, 2, True)
+        try:
+            with tunnel(proxy.port) as (client, remote):
+                client.settimeout(30)
+                transfer(remote, client, BLOCK)
+                lose_everything("add")
+                remote.sendall(BLOCK)               # the download goes on, unseen
+                time.sleep(3)
+                client.setblocking(False)
+                try:
+                    assert not client.recv(1), "data arrived over a dead link"
+                    raise AssertionError("the download was cut off")
+                except BlockingIOError:
+                    pass
+                lose_everything("del")
+                client.settimeout(30)
+                left = len(BLOCK)
+                while left:
+                    data = client.recv(left)
+                    assert data, "the download did not survive"
+                    left -= len(data)
+                transfer(remote, client, BLOCK)
+                with tunnel(proxy.port) as (new, site):
+                    transfer(site, new, BLOCK)
+        finally:
+            proxy.stop()
 
 
 def check_sign_in(ip):

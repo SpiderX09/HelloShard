@@ -47,7 +47,7 @@ body:
     attributes:
       label: Diagnostics
       description: |
-        In HelloShard, open **Settings**, and under **Troubleshooting** choose **Copy diagnostics**, then paste it here. It holds the version, your system, your settings and a count of problems, never the sites you visited.
+        In HelloShard, open **Settings**, and under **Troubleshooting** choose **Copy diagnostics**, then paste it here. It holds the version, your system, your settings, and counts of problems and network changes, never the sites you visited or your network's name.
 
         If HelloShard does not open, run `helloshard --version` in a terminal (for the Flatpak: `flatpak run io.github.SpiderX09.HelloShard --version`) and paste what it prints, along with your system, such as Ubuntu 24.04.
       render: text

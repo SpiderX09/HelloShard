@@ -6,6 +6,26 @@ for its history. The Linux application has been rebranded from SNIper to
 HelloShard; saved preferences and proxy recovery files retain their old paths
 to keep existing installations working.
 
+## 2.26.0 — 2026-12-26
+
+### Fixed
+
+- **Secure DNS could stay down long after an outage.** On networks that block
+  most secure DNS servers, HelloShard kept trying the blocked ones first once
+  the internet was back. In a simulated 20-minute outage it took over ten
+  minutes to recover. It now gives every server a turn and recovers within a
+  few lookups.
+- **Problems could be miscounted.** **Copy diagnostics** recognised problems by
+  the words of a message, so a site's name could change the result. Each problem
+  now says what it is.
+
+### Added
+
+- **Copy diagnostics** shows how long the proxy has been running, how many
+  secure DNS lookups were answered or failed, how often the network changed or
+  the computer woke up, and how much memory, threads and files HelloShard uses.
+  It still names no site, address or network.
+
 ## 2.25.1 — 2026-12-26
 
 ### Privacy

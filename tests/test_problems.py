@@ -1,0 +1,139 @@
+"""Problems are counted by what they are, never by how they are worded."""
+from __future__ import annotations
+
+import ast
+import os
+import queue
+import socket
+from pathlib import Path
+
+import pytest
+
+from helloshard import diagnostics, dns, networks, problems, proxy, server
+from helloshard.settings import default_settings
+
+_SOURCE = Path(__file__).resolve().parents[1] / "src" / "helloshard"
+
+
+def _failure(error, host="site.test"):
+    log = queue.Queue()
+    proxy._log_failure(log, host, 443, error)
+    return log.get()
+
+
+@pytest.mark.parametrize("error, problem", [
+    (dns._negative_error("a.test", "nxdomain"), problems.SITE_MISSING),
+    (dns._negative_error("a.test", "noaddr"), problems.NO_ADDRESS),
+    (dns._negative_error("a.test", "servfail"), problems.DNS_BROKEN),
+    (dns._secure_dns_error("a.test"), problems.SECURE_DNS),
+    (dns._no_route_error("a.test", "::1"), problems.NO_ROUTE),
+    (dns.PrivateAddress(-2, "private"), problems.PRIVATE),
+    (socket.gaierror(socket.EAI_NONAME, "Name or service not known"), problems.SITE_MISSING),
+    (socket.gaierror(socket.EAI_AGAIN, "Try again"), problems.DNS_FAILED),
+    (OSError(111, "Connection refused"), problems.REFUSED),
+    (OSError(104, "Connection reset by peer"), problems.RESET),
+    (OSError(110, "Connection timed out"), problems.TIMEOUT),
+    (TimeoutError("anything"), problems.TIMEOUT),
+    (OSError(101, "Network is unreachable"), problems.NO_ROUTE),
+    (OSError(113, "No route to host"), problems.NO_ROUTE),
+    (OSError("No reachable address"), problems.UNREACHABLE)])
+def test_a_failure_keeps_its_meaning_in_any_wording(error, problem):
+    assert problems.of(error) == _failure(error).problem == problem
+    assert problem in problems.ALL
+
+
+def test_a_site_name_cannot_pass_for_a_problem():
+    # The words of one problem in a site's name, with another behind it.
+    event = _failure(OSError(111, "refused"), host="NXDOMAIN-timed out.test")
+    assert event.problem == problems.REFUSED
+
+
+def test_an_event_is_still_a_plain_pair():
+    event = problems.Event("WARNING", "text", problems.LOOP)
+    level, text = event
+    assert (level, text) == event == ("WARNING", "text")
+
+
+def test_every_warning_in_the_code_says_which_problem_it_is():
+    """A new warning must not end up under "other" unnoticed."""
+    named = 0
+    for path in _SOURCE.glob("*.py"):
+        for node in ast.walk(ast.parse(path.read_text(encoding="utf-8"))):
+            if not isinstance(node, ast.Call) or not isinstance(node.func, ast.Attribute):
+                continue
+            first = node.args[0] if node.args else None
+            warns = isinstance(first, ast.Constant) and first.value in ("WARNING", "ERROR")
+            if node.func.attr in ("Event", "_log") and warns:
+                assert len(node.args) == 3, f"{path.name}:{node.lineno}"
+                named += 1
+            if node.func.attr == "put" and isinstance(first, ast.Tuple):
+                level = first.elts[0]
+                assert isinstance(level, ast.Constant) and level.value not in (
+                    "WARNING", "ERROR"), f"{path.name}:{node.lineno}"
+    assert named > 15
+
+
+# ── Copy diagnostics ─────────────────────────────────────────────────────────
+@pytest.fixture
+def place(monkeypatch):
+    where = ["02:00:00:00:00:01", "wlan0 A me"]
+    monkeypatch.setattr(networks, "current", lambda: where[0])
+    monkeypatch.setattr(networks, "link", lambda: where[1])
+    return where
+
+
+def _report(app):
+    return diagnostics.report(default_settings(), False, True, 5, {}, "GTK 4",
+                              health=app.health())
+
+
+def test_only_real_network_changes_count(place):
+    app = server.ProxyServer()
+    app.network_changed()                           # some smaller change
+    assert "Network changes: 0\n" in _report(app)
+    place[:] = "", ""                               # offline and back
+    app.network_changed()
+    assert "Network: none\n" not in _report(app)    # what it last was
+    place[:] = "02:00:00:00:00:01", "wlan0 A another"
+    app.network_changed(resumed=True)
+    report = _report(app)
+    assert "Network changes: 0\n" in report and "Wakes from sleep: 1\n" in report
+    place[:] = "", "wlan0 B me"                     # another, its router not visible yet
+    app.network_changed()
+    assert "Network: router not identified\n" in _report(app)
+    place[0] = "02:00:00:00:00:02"
+    app.network_changed()
+    report = _report(app)
+    assert "Network changes: 1, last under a minute ago\n" in report
+    assert "Network: router identified\n" in report
+
+
+def test_the_report_names_no_network(place):
+    app = server.ProxyServer()
+    place[:] = "02:00:00:00:00:02", "secret0 010200C0 192.0.2.4"
+    app.network_changed()
+    report = _report(app)
+    for private in ("02:00", "secret0", "010200C0", "192.0.2.4"):
+        assert private not in report
+
+
+def test_lookups_are_counted_for_the_report(place):
+    dns.clear_caches()
+    answered, failed = dns.secure_dns_counts()
+    for ok in (True, False, False):
+        dns._note_doh(ok)
+    assert (f"Secure DNS lookups: {answered + 1} answered, {failed + 2} failed, "
+            "the last 2 in a row\n") in _report(server.ProxyServer())
+    dns.clear_caches()
+
+
+@pytest.mark.parametrize("seconds, text", [
+    (5, "under a minute"), (61, "1 min"), (3600, "1 h 0 min"), (90000, "1 d 1 h")])
+def test_lengths_of_time(seconds, text):
+    assert diagnostics._span(seconds) == text
+
+
+def test_resources_are_those_of_this_process():
+    memory, threads, files = diagnostics._resources().split(", ")
+    assert int(memory.split()[0]) > 5 and int(threads.split()[0]) >= 1
+    assert int(files.split()[0]) <= len(os.listdir("/proc/self/fd")) + 5

@@ -14,13 +14,14 @@ from helloshard.config import MAX_CONNECTIONS
 from helloshard.proxy import handle_client
 from helloshard.doh import close_idle
 from helloshard.dns import (
-    clear_caches, is_stranded, secure_dns_works, validate_custom_doh_url)
+    clear_caches, is_stranded, secure_dns_counts, secure_dns_failures, secure_dns_works,
+    validate_custom_doh_url)
 from helloshard.shaping import describe
 from helloshard.linuxproxy import (
     UnrecordableProxyValue, proxy_enable, proxy_restore, proxy_update_skip,
     recover_orphaned_proxy,
 )
-from helloshard import learned, networks, signin, skiplist
+from helloshard import learned, networks, problems, signin, skiplist
 
 _TRANSIENT_ERRNO = frozenset(
     getattr(errno, name) for name in (
@@ -177,6 +178,11 @@ class ProxyServer:
         self._sign_in = None         # the current or last signin.SignIn
         self._sign_in_network = ""   # networks.current() where it was allowed
         self._sign_in_link = ""      # and networks.link()
+        self._network = networks.current(), networks.link()     # the last one seen
+        self._network_changes = 0
+        self._network_changed_at = None     # by BOOTTIME, which includes sleep
+        self._wakes = 0
+        self._ended_by_network = 0
         # Serializes every change to the system proxy made on behalf of this
         # server across the UI and accept threads.
         # Lock order: _lock before _sys_lock, never the other way round.
@@ -198,8 +204,9 @@ class ProxyServer:
             result = recover_orphaned_proxy()
         except Exception as exc:
             result = None
-            self.log_q.put(("WARNING",
-                f"Could not check for leftover proxy settings: {exc}"))
+            self.log_q.put(problems.Event(
+                "WARNING", f"Could not check for leftover proxy settings: {exc}",
+                problems.RECOVERY))
         if result == "restored":
             self.log_q.put(("INFO",
                 f"Recovered a proxy left by a previous unclean exit — {_PROXY_LABEL} restored."))
@@ -265,9 +272,11 @@ class ProxyServer:
             if method:
                 self.log_q.put(("INFO", f"Method: {describe(method, frag)}"))
             if old_a:
-                self.log_q.put(("WARNING",
+                self.log_q.put(problems.Event(
+                    "WARNING",
                     "An automatic proxy configuration was active; it has been "
-                    "temporarily disabled and will be restored on stop."))
+                    "temporarily disabled and will be restored on stop.",
+                    problems.PROXY_REPLACED))
             if doh_url:
                 self.log_q.put(("INFO",
                     "Custom secure DNS endpoint selected; no DNS fallback."))
@@ -317,12 +326,47 @@ class ProxyServer:
                 # The newest list, even if this call was overtaken by another.
                 return proxy_update_skip(self.skip)
             except (OSError, RuntimeError, subprocess.SubprocessError) as exc:
-                self.log_q.put(("WARNING", f"Could not update the sites that skip HelloShard: {exc}"))
+                self.log_q.put(problems.Event(
+                    "WARNING", f"Could not update the sites that skip HelloShard: {exc}",
+                    problems.SKIP_LIST))
                 return False
 
-    def network_changed(self):
+    def _count_network(self, resumed):
+        """For diagnostics. The desktop reports much smaller changes too."""
+        now = networks.current(), networks.link()
+        with self._lock:
+            self._wakes += resumed
+            if not now[1] or networks.same(now, self._network):
+                if now[1]:
+                    self._network = now     # the router can show up late
+                return
+            if self._network[1]:
+                self._network_changes += 1
+                self._network_changed_at = time.clock_gettime(time.CLOCK_BOOTTIME)
+            self._network = now
+
+    def health(self):
+        """How things have gone since launch, without naming any network."""
+        with self._lock:
+            name, link = self._network
+            changed = self._network_changed_at
+            answered, failed = secure_dns_counts()
+            return {
+                "running": None if self.started_at is None or self._thread is None
+                else time.monotonic() - self.started_at,
+                "network": "router identified" if ":" in name else
+                "router not identified" if link else "none",
+                "changes": self._network_changes,
+                "changed": None if changed is None
+                else time.clock_gettime(time.CLOCK_BOOTTIME) - changed,
+                "wakes": self._wakes, "ended": self._ended_by_network,
+                "answered": answered, "failed": failed,
+                "failing": secure_dns_failures()}
+
+    def network_changed(self, resumed=False):
         """Let go of connections made through a network that is gone, so apps
         open new ones now instead of waiting for replies that cannot come."""
+        self._count_network(resumed)
         with self._lock:
             if self._on_sign_in_network() is False:
                 if self.signing_in:
@@ -331,6 +375,7 @@ class ProxyServer:
         learned.shared().forget_failures()
         ended = self._conns.close_stranded()
         if ended:
+            self._ended_by_network += ended
             self.log_q.put(("INFO", "The network changed; ended connections "
                                     f"from the previous one: {ended}"))
 
@@ -498,9 +543,9 @@ class ProxyServer:
                     if (last_limit_warning is None
                             or now - last_limit_warning >= _LIMIT_WARNING_INTERVAL):
                         last_limit_warning = now
-                        self.log_q.put(("WARNING",
-                            f"Connection limit ({MAX_CONNECTIONS}) reached — "
-                            "new connections wait for a free slot"))
+                        self.log_q.put(problems.Event(
+                            "WARNING", f"Connection limit ({MAX_CONNECTIONS}) reached — "
+                            "new connections wait for a free slot", problems.LIMIT))
                     if not conn_slots.acquire(timeout=_SLOT_WAIT):
                         continue  # re-check the stop event, then wait again
                 try:
@@ -554,7 +599,8 @@ class ProxyServer:
             with self._lock:
                 if sock is None or self._sock is not sock:
                     return
-                self.log_q.put(("ERROR", "Accept error — proxy stopped unexpectedly."))
+                self.log_q.put(problems.Event(
+                    "ERROR", "Accept error — proxy stopped unexpectedly.", problems.STOPPED))
                 self.log_q.put(("DEBUG", f"accept loop ended by {exc!r}"))
                 try: sock.close()
                 except Exception: pass

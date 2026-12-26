@@ -9,54 +9,7 @@ import os
 import platform
 from pathlib import Path
 
-from helloshard import __version__, in_flatpak, shaping
-
-# (text found in an activity line, the kind of problem it stands for)
-_KINDS = (
-    ("secure DNS unavailable", "secure DNS unavailable"),
-    ("Secure DNS unavailable", "secure DNS unavailable"),
-    ("custom DoH endpoint failed", "secure DNS unavailable"),
-    ("certificate verification failed", "DNS certificate rejected"),
-    ("Public DNS un", "public DNS unavailable"),
-    ("All DoH servers failed", "secure DNS unavailable"),
-    ("(SERVFAIL)", "site DNS broken"),
-    ("points to a private address", "private address refused"),
-    ("its name points to this computer", "private address refused"),
-    ("got a reply, but no secure", "handshake broken off"),
-    ("no method leads to a secure", "handshake broken off"),
-    ("no usable route", "no route"),
-    ("no usable address", "site has no address"),
-    ("Connection refused", "connection refused"),
-    ("timed out", "connection timeout"),
-    ("Network is unreachable", "no route"),
-    ("No route to host", "no route"),
-    ("Connection reset", "connection reset"),
-    ("Refused a request to HelloShard", "proxy loop"),
-    ("HTTP relay error", "HTTP relay failed"),
-    ("Could not update the sites", "skip list update failed"),
-    ("Could not check for leftover proxy", "recovery check failed"),
-    (", trying ", "method retry"),
-    ("stopped partway", "connection cut off"),
-    ("host does not exist", "site does not exist"),
-    ("NXDOMAIN", "site does not exist"),
-    ("not a valid site name", "site does not exist"),
-    ("no IPv4/IPv6 address", "site has no address"),
-    ("Could not reach", "site unreachable"),
-    ("Could not connect", "site unreachable"),
-    ("Could not start", "start failed"),
-    ("Could not restore", "restore failed"),
-    ("stopped unexpectedly", "stopped unexpectedly"),
-    ("Connection limit", "connection limit reached"),
-    ("No method gets through", "no method worked"),
-)
-
-
-def classify(text):
-    for needle, kind in _KINDS:
-        if needle in text:
-            return kind
-    return "other"
-
+from helloshard import __version__, in_flatpak, problems as kinds, shaping
 
 def _distribution():
     # Inside the Flatpak, /etc/os-release describes the runtime, not the system.
@@ -83,19 +36,62 @@ def _package():
     return "source"
 
 
+def _span(seconds):
+    """A rough length of time: enough to compare, too rough to place."""
+    minutes = int(seconds // 60)
+    if minutes < 1:
+        return "under a minute"
+    if minutes < 60:
+        return f"{minutes} min"
+    hours, minutes = divmod(minutes, 60)
+    return f"{hours} h {minutes} min" if hours < 24 else f"{hours // 24} d {hours % 24} h"
+
+
+def _resources():
+    """Memory, threads and open files of HelloShard. Growth over days of use
+    would mean a leak."""
+    try:
+        status = Path("/proc/self/status").read_text(encoding="ascii", errors="replace")
+        fields = dict(line.split(":", 1) for line in status.splitlines() if ":" in line)
+        memory = int(fields["VmRSS"].split()[0]) // 1024
+        return (f"{memory} MB memory, {int(fields['Threads'])} threads, "
+                f"{len(os.listdir('/proc/self/fd'))} open files")
+    except (OSError, ValueError, KeyError, IndexError):
+        return "unknown"
+
+
+def _health(health):
+    running, changed = health["running"], health["changed"]
+    changes = str(health["changes"])
+    if changed is not None:
+        changes += f", last {_span(changed)} ago"
+    lookups = f"{health['answered']} answered, {health['failed']} failed"
+    if health["failing"]:
+        lookups += f", the last {health['failing']} in a row"
+    return [
+        f"Running for: {'not running' if running is None else _span(running)}",
+        f"Secure DNS lookups: {lookups}",
+        f"Network: {health['network']}",
+        f"Network changes: {changes}",
+        f"Wakes from sleep: {health['wakes']}",
+        f"Connections ended by network changes: {health['ended']}",
+        f"Resources: {_resources()}",
+    ]
+
+
 def report(settings, custom_resolver, running, total, problems, toolkit, remembered=0,
-           *, matches=None, pending=False, active=0, signing_in=False):
-    """`problems` maps each kind to its count. `remembered` is how many sites
-    Automatic keeps a method for: the count only, never the sites."""
+           *, matches=None, pending=False, active=0, signing_in=False, health=None):
+    """`problems` maps each kind in problems.py to its count. `remembered` is how many sites
+    Automatic keeps a method for: the count only, never the sites. `health` is
+    what ProxyServer.health() gives."""
     def onoff(value):
         return "on" if value else "off"
 
     # Only fixed category labels may enter the clipboard, even if a caller
     # accidentally passes a raw log line as a problem key.
-    labels = {"other", "activity events omitted"} | {kind for _, kind in _KINDS}
     counts = {}
     for kind, count in problems.items():
-        label = kind if kind in labels else "other"
+        label = kind if kind in kinds.ALL else kinds.OTHER
         counts[label] = counts.get(label, 0) + count
     method = settings["method"]
     route = "unknown" if matches is None else ("matches" if matches else "changed")
@@ -115,6 +111,7 @@ def report(settings, custom_resolver, running, total, problems, toolkit, remembe
         + (" (signing in to a network)" if signing_in else ""),
         f"Ordinary DNS as backup: {onoff(settings['dns_fallback'])}",
         f"Custom resolver: {'yes' if custom_resolver else 'no'}",
+        *(_health(health) if health else ()),
         "Problems: " + (", ".join(f"{kind} ×{count}" for kind, count
                                   in sorted(counts.items())) or "none"),
     ]

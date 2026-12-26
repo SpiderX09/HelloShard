@@ -36,7 +36,7 @@ with open(os.path.join(_APPS, "smoke-chat.desktop"), "w") as _entry:
     _entry.write("[Desktop Entry]\nType=Application\nName=Smoke Chat\n"
                  f"Exec={_HOME}/smoke-chat %U\nIcon=dialog-information\n")
 
-from helloshard import dns  # noqa: E402
+from helloshard import dns, problems  # noqa: E402
 import helloshard.server as server_module  # noqa: E402
 import helloshard.ui as ui  # noqa: E402
 from helloshard.i18n import _  # noqa: E402
@@ -128,6 +128,12 @@ def steps():
         w._drain_log()
     assert w.log.get_item(0).count == 1200
     assert sum(w.problems_seen.values()) == previous + 1200
+    w.proxy.log_q.put(problems.Event("ERROR", "In any wording", problems.TIMEOUT))
+    w._drain_log()
+    assert w.problems_seen[problems.TIMEOUT] == 1
+    report = w._diagnostic_report()
+    assert "connection timeout ×1" in report and "In any wording" not in report
+    assert "Secure DNS lookups: " in report and "Resources: " in report
 
     for index in range(ui.LOG_MAX_ENTRIES + 3):
         w.proxy.log_q.put(("INFO", f"CONNECT  example{index}.test:443"))
@@ -264,9 +270,11 @@ def steps():
     yield from until(lambda: not w._proxy_taken_over())
     for verbose in (True, False):
         w.settings["verbose"] = verbose
-        w.proxy.log_q.put(("ERROR", "Could not connect to hidden.test:443 -> Connection refused"))
+        w.proxy.log_q.put(problems.Event(
+            "ERROR", "Could not connect to hidden.test:443 -> Connection refused",
+            problems.REFUSED))
         w._drain_log()
-    assert w.problems_seen["connection refused"] == 2
+    assert w.problems_seen[problems.REFUSED] == 2
     assert "hidden.test" not in w._diagnostic_report()
 
     w.set_frag.set_value(5)
@@ -435,7 +443,7 @@ def steps():
         assert not use.get_visible()
 
     def unavailable(*args, **kwargs):
-        raise OSError("custom DoH endpoint failed; no other DNS resolver was used")
+        raise dns._secure_dns_error("dns.test")
 
     # A page that stops arriving is not a success, even though the site replied.
     ui.finder.find = lambda name, *a, report=None, **k: [
