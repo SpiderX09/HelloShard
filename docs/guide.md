@@ -144,7 +144,7 @@ A built-in server that does not answer is tried last for two minutes, then by on
 
 Some DNS services block a name, such as an ad server, by answering `0.0.0.0`. HelloShard does not connect there, because that address leads to your own computer. Activity shows the name as blocked by your DNS service.
 
-A public name can also point at your own computer, router or another device on your network. A hostile page could use that to reach them, which browsers cannot fully check for behind a proxy. HelloShard does not open such names, and Activity says why. This includes the addresses Tailscale uses, `100.64.0.0` to `100.127.255.255`. If you reach your own server or device by a name like that, add it to [Sites that skip HelloShard](#sites-that-skip-helloshard). Addresses you enter directly, local names and entries in `/etc/hosts` work as before. With Secure DNS off, or during a Wi-Fi sign-in, only names that point at your own computer are refused, because your network's DNS may name its own devices.
+A public name can also point at your own computer, router or another device on your network. A hostile page could use that to reach them, which browsers cannot fully check for behind a proxy. HelloShard does not open such names, and Activity says why. This includes the addresses Tailscale uses, `100.64.0.0` to `100.127.255.255`, and the public IPv6 addresses of devices on the same network as your computer. It cannot tell for devices on another part of your network, such as a guest network. If you reach your own server or device by a name like that, add it to [Sites that skip HelloShard](#sites-that-skip-helloshard). Addresses you enter directly, local names and entries in `/etc/hosts` work as before. With Secure DNS off, or during a Wi-Fi sign-in, only names that point at your own computer are refused, because your network's DNS may name its own devices.
 
 When a site has several addresses, HelloShard tries IPv4 first. If the connection fails or takes more than 250 milliseconds, it can try another address, including IPv6 when available. These attempts share a ten-second connection timeout. Only the first successful connection receives the browser’s data. Once a site responds, HelloShard passes its response back to the browser, including any access restrictions.
 
@@ -164,7 +164,7 @@ When your desktop notices such a network, HelloShard says so in its window, or w
 
 **DNS privacy.** During the sign-in, the network can read and alter every lookup that goes through HelloShard, not only the one for its page. HelloShard never starts this without asking, because a network could claim to need a sign-in just to see your lookups. If secure DNS is blocked, HelloShard checks it every few seconds. The temporary permission ends when secure DNS starts working, your desktop reports that you are online, HelloShard detects a different network or a wake from sleep, or ten minutes pass. **Turn On Now** ends it immediately. This restores your usual DNS settings for new lookups, including connection retries. It cannot recall queries already sent.
 
-If the computer sleeps during sign-in, choose **Sign In to Wi-Fi…** again after waking. While a previously identified router is unavailable, HelloShard uses your usual DNS settings. Some networks cannot be identified reliably. If you switch networks during sign-in, choose **Turn On Now** before switching.
+If the computer sleeps during sign-in, choose **Sign In to Wi-Fi…** again after waking. While a previously identified router is unavailable, HelloShard uses your usual DNS settings. Where it cannot identify the router, as on IPv6-only networks and mobile data, any change of the connection ends the permission, even on the same network; choose **Sign In to Wi-Fi…** again. Two networks can still look alike in rare cases. If you switch networks during sign-in, choose **Turn On Now** before switching.
 
 If nothing is offered, your desktop may not check for sign-in pages. Choose **Sign In to Wi-Fi…** in the main menu instead. The page it opens is `http://neverssl.com`, a site made for this, which the network replaces with its own. HelloShard itself never contacts that site. To notice that secure DNS works again, it looks up `example.com`.
 
@@ -314,7 +314,9 @@ Run `python3 tests/transitions.py` from the source directory on Linux with
 iproute2, PyGObject and unprivileged network namespaces available. The test
 creates a private network, takes IPv4 offline and back online, then switches
 to IPv6. It checks that the desktop network monitor reports the changes and
-that only sockets with a lost address close. It leaves the host’s routes,
+that only sockets with a lost address close. It also checks that the permission
+for a Wi-Fi sign-in does not move to another network, and that public names
+cannot lead to nearby devices. It leaves the host’s routes,
 Wi-Fi and power state alone. The automated wake tests simulate elapsed sleep.
 
 ## Translations
@@ -340,7 +342,7 @@ When you change interface text in the code, run `python3 packaging/translations.
 ## Making a release
 
 1. Set the new version in `src/helloshard/__init__.py`, `packaging/debian/control`, the README's install steps, `CHANGELOG.md` and the releases in `packaging/io.github.SpiderX09.HelloShard.metainfo.xml`.
-2. Once the change is on `main` and its tests pass, push a tag: `git tag v2.25.0 && git push origin v2.25.0`.
+2. Once the change is on `main` and its tests pass, push a tag: `git tag v2.25.1 && git push origin v2.25.1`.
 
 GitHub then tests it, builds the package and the Flatpak, publishes the release and updates the apt repository. The repository lives in a release named `apt`, a prerelease that is never marked latest, because networks that block GitHub Pages usually still allow GitHub release downloads. A copy also goes to GitHub Pages for 2.2.0, which pointed there. The repository is signed with the key in the `APT_SIGNING_KEY` secret. Its public half is `packaging/apt/helloshard-archive-keyring.asc`, which the package installs, and the release fails if the two do not match.
 

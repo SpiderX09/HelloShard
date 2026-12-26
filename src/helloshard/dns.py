@@ -278,6 +278,10 @@ _PRIVATE = _LOOPBACK + tuple(map(ipaddress.ip_network, (
     "fc00::/7", "fe80::/10")))
 
 
+# IPv6-only networks reach IPv4 addresses through these (NAT64).
+_NAT64 = ipaddress.ip_network("64:ff9b::/96")
+
+
 def _is_this_computer(ip):
     """True if connecting to `ip` would reach this computer: only then does it
     pick that same address to call from. Connecting UDP sends nothing."""
@@ -300,10 +304,14 @@ def _public_only(hostname, ips, secure=True):
     network, such as a sign-in page, but never this computer.
     """
     refused = _PRIVATE if secure else _LOOPBACK
+    if secure and any(":" in ip for ip in ips):
+        refused += networks.ipv6_neighbours()
 
     def is_public(ip):
         address = ipaddress.ip_address(ip.partition("%")[0])
         address = getattr(address, "ipv4_mapped", None) or address
+        if address in _NAT64:
+            address = ipaddress.IPv4Address(int(address) & 0xFFFFFFFF)
         return not (any(address in network for network in refused)
                     or _is_this_computer(str(address)))
 

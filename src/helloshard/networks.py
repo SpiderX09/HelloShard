@@ -1,6 +1,7 @@
 """Tell one network from another, without asking anyone."""
 from __future__ import annotations
 
+import ipaddress
 import socket
 import struct
 import time
@@ -33,12 +34,60 @@ def recent():
     return name if time.clock_gettime(time.CLOCK_BOOTTIME) - read_at < _RECENT else current()
 
 
+def link():
+    """How this computer is attached: the interface, the router's address and
+    its own. For when current() cannot name the router. Unlike that, it can
+    change on one network, and "" means that there is no way out."""
+    try:
+        default = _default_route()
+        if default is not None:
+            return f"{default[0]} {default[2]} {_own_address(socket.AF_INET, '1.1.1.1')}"
+        default = min((r for r in _ipv6_routes() if r[1] == "00" and r[0] == "0" * 32),
+                      key=lambda r: int(r[5], 16), default=None)
+        if default is not None:
+            # Only the network's half: the other changes for privacy.
+            own = ipaddress.ip_address(_own_address(socket.AF_INET6, "2606:4700:4700::1111"))
+            return f"{default[9]} {default[4]} {own.packed[:8].hex()}"
+    except (OSError, ValueError, IndexError):
+        pass
+    return ""
+
+
+def ipv6_neighbours():
+    """The IPv6 networks this computer is directly on. Devices there have public
+    addresses, yet the router's firewall does not stand between them and us."""
+    try:
+        return tuple(ipaddress.IPv6Network((bytes.fromhex(r[0]), int(r[1], 16)))
+                     for r in _ipv6_routes()
+                     if r[4] == "0" * 32 and 64 <= int(r[1], 16) < 128)
+    except (OSError, ValueError, IndexError):
+        return ()
+
+
+def _own_address(family, towards):
+    # Connecting UDP sends nothing: it only picks a route.
+    with socket.socket(family, socket.SOCK_DGRAM) as probe:
+        probe.connect((towards, 9))
+        return probe.getsockname()[0]
+
+
+def _ipv6_routes():
+    """Usable routes: up (1), and not there to reject (0x200)."""
+    routes = [line.split() for line in
+              (_PROC / "ipv6_route").read_text(encoding="ascii").splitlines()]
+    return [r for r in routes if r[9] != "lo" and int(r[8], 16) & 0x201 == 1]
+
+
+def _default_route():
+    routes = [line.split() for line in
+              (_PROC / "route").read_text(encoding="ascii").splitlines()[1:]]
+    return min((r for r in routes if r[1] == r[7] == "00000000"),
+               key=lambda r: int(r[6]), default=None)
+
+
 def _read():
     try:
-        routes = [line.split() for line in
-                  (_PROC / "route").read_text(encoding="ascii").splitlines()[1:]]
-        default = min((r for r in routes if r[1] == r[7] == "00000000"),
-                      key=lambda r: int(r[6]), default=None)
+        default = _default_route()
         if default is None:
             return ""
         interface = default[0]

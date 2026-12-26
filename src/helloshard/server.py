@@ -175,7 +175,8 @@ class ProxyServer:
         self.skip     = skiplist.everything((), True)
         self._conns   = _Connections()
         self._sign_in = None         # the current or last signin.SignIn
-        self._sign_in_network = ""
+        self._sign_in_network = ""   # networks.current() where it was allowed
+        self._sign_in_link = ""      # and networks.link()
         # Serializes every change to the system proxy made on behalf of this
         # server across the UI and accept threads.
         # Lock order: _lock before _sys_lock, never the other way round.
@@ -322,13 +323,10 @@ class ProxyServer:
     def network_changed(self):
         """Let go of connections made through a network that is gone, so apps
         open new ones now instead of waiting for replies that cannot come."""
-        network = networks.current()        # "" while it cannot be told
         with self._lock:
-            if self.signing_in and network:
-                if self._sign_in_network and network != self._sign_in_network:
+            if self._on_sign_in_network() is False:
+                if self.signing_in:
                     self.end_sign_in()
-                self._sign_in_network = network
-            elif network and network != self._sign_in_network:
                 self._sign_in = None            # it says nothing about this one
         learned.shared().forget_failures()
         ended = self._conns.close_stranded()
@@ -342,26 +340,32 @@ class ProxyServer:
         sign_in = self._sign_in
         return sign_in is not None and sign_in.active
 
+    def _on_sign_in_network(self):
+        """Whether this is still the network the sign-in was allowed on. None
+        while its router is out of sight, which can pass. Needs _lock."""
+        # In this order: a router read after the link could be the next network's.
+        network, link = networks.current(), networks.link()
+        if ":" in self._sign_in_network:        # a router's hardware address
+            return network == self._sign_in_network if network else None
+        # Nothing names the network, so any change to the link may be another
+        # one. Never carry the user's permission over to that.
+        if not link or link != self._sign_in_link:
+            return False
+        self._sign_in_network = network         # the router can show up late
+        return True
+
     def _network_dns_allowed(self):
         """A new request can beat the desktop's network-change signal."""
         sign_in = self._sign_in
         if sign_in is None or not sign_in.active:
             return False
-        network = networks.current()
-        # The first request can also be the first time a router is visible.
         with self._lock:
             if sign_in is not self._sign_in:
                 return False
-            if not self._sign_in_network:
-                self._sign_in_network = network
-            expected = self._sign_in_network
-        if expected and network != expected:
-            # A missing route or ARP entry can be temporary. Withhold
-            # permission until we know whether this is still the same router.
-            if network:
-                sign_in.end()
-            return False
-        return sign_in.active
+            same = self._on_sign_in_network()
+        if same is False:
+            sign_in.end()
+        return bool(same) and sign_in.active
 
     @property
     def signed_in(self):
@@ -377,6 +381,7 @@ class ProxyServer:
             if self._thread is None or self.signing_in:
                 return
             self._sign_in_network = networks.current()
+            self._sign_in_link = networks.link()
             self._sign_in = signin.SignIn(lambda: secure_dns_works(doh_url),
                                           self._sign_in_over, expected)
             self.log_q.put(("INFO", "Signing in to this network: using its own DNS "

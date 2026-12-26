@@ -2,6 +2,7 @@
 the home network, and a full house of idle connections."""
 from __future__ import annotations
 
+import ipaddress
 import queue
 import socket
 import ssl
@@ -235,6 +236,23 @@ def test_this_computers_addresses_are_told_from_others():
     assert dns._is_this_computer("127.0.0.1")
     assert not dns._is_this_computer("192.0.2.55")
     assert not dns._is_this_computer("2001:db8::55")
+
+
+def test_devices_with_a_public_ipv6_address_are_refused(answers, monkeypatch):
+    monkeypatch.setattr(dns.networks, "ipv6_neighbours",
+                        lambda: (ipaddress.ip_network("2001:db8:0:1::/64"),))
+    answers["ips"] = ("2001:db8:0:1::20", "2001:db8:0:2::20")
+    assert _targets("mixed.example") == ("2001:db8:0:2::20",)
+    answers["ips"] = ("2001:db8:0:1::20",)
+    with pytest.raises(dns.PrivateAddress):
+        _targets("evil.example")
+    assert _targets("evil.example", private_ok=True) == ("2001:db8:0:1::20",)
+    assert _targets("printer.hotel.example", secure=False) == ("2001:db8:0:1::20",)
+
+
+def test_private_addresses_behind_nat64_are_refused(answers):
+    answers["ips"] = ("64:ff9b::c0a8:105", "64:ff9b::808:808")
+    assert _targets("mixed.example") == ("64:ff9b::808:808",)
 
 
 def test_public_addresses_and_local_names_are_unaffected(answers):

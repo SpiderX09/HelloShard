@@ -80,7 +80,53 @@ def run(parent_namespace):
             assert old.recv(1) == b"", "the socket with the lost address stayed open"
             kept.sendall(b"b")
             assert other.recv(1) == b"b", "an unrelated connection was interrupted"
-    print("Isolated network test passed: offline, IPv4, reconnect, IPv6 and stream retention")
+    check_sign_in(ip)
+    print("Isolated network test passed: offline, IPv4, reconnect, IPv6, stream retention "
+          "and Wi-Fi sign-in")
+
+
+def check_sign_in(ip):
+    """Permission to use a network's own DNS stays on that network, even where
+    nothing names the router. Nor may public names lead to its devices."""
+    from helloshard import dns, server, signin
+
+    server.secure_dns_works = lambda url: False
+    proxy = server.ProxyServer()
+    proxy._thread = True                    # a session, as far as this needs one
+    ip("link", "add", "w0", "type", "veth", "peer", "name", "w1")
+    ip("link", "set", "w0", "up")
+    ip("link", "set", "w1", "up")
+
+    def join(address, router):
+        ip("addr", "flush", "dev", "w0", "scope", "global")
+        ip("addr", "add", address, "dev", "w0", *(["nodad"] if ":" in address else []))
+        ip("route", "replace", "default", "via", router, "dev", "w0")
+
+    def show_router(router):
+        ip("neigh", "replace", router, "lladdr", "02:00:00:00:00:01", "dev", "w0",
+           "nud", "permanent")
+
+    def allowed_after(change):
+        proxy._sign_in = None
+        proxy.begin_sign_in()
+        assert proxy._network_dns_allowed()
+        change()
+        allowed = proxy._network_dns_allowed()
+        proxy.end_sign_in(signin.STOPPED)
+        return allowed
+
+    ip("-4", "route", "flush", "default")
+    ip("-6", "route", "flush", "default")
+    join("2001:db8:1::4/64", "fe80::1")
+    assert not allowed_after(lambda: join("2001:db8:2::4/64", "fe80::1"))
+    assert dns._public_only("a.example", ("2001:db8:2::5", "2001:db8:3::5")) == ("2001:db8:3::5",)
+
+    join("192.0.2.4/24", "192.0.2.1")
+    assert allowed_after(lambda: show_router("192.0.2.1")), "a late router ended the sign-in"
+    ip("neigh", "flush", "all", "nud", "permanent")
+    assert not allowed_after(lambda: join("198.51.100.4/24", "198.51.100.1"))
+    show_router("192.0.2.1")
+    assert not allowed_after(lambda: join("192.0.2.4/24", "192.0.2.1"))
 
 
 if __name__ == "__main__":
