@@ -183,7 +183,7 @@ def test_resources_show_the_peak_and_the_start(monkeypatch):
 
     def at(seconds, *measured):
         clock[0], found[0] = seconds, measured
-        usage.sample()
+        usage.sample(33)
 
     at(5, 220, 230, 300, 400)
     at(5.2, 220, 230, 999, 999)             # looked a moment ago
@@ -193,7 +193,8 @@ def test_resources_show_the_peak_and_the_start(monkeypatch):
     assert usage.lines() == [
         "Resources: 260 MB memory, 30 threads, 70 open files",
         "Resources at most: 280 MB memory, 999 threads, 999 open files",
-        "Resources 10 min after launch: 240 MB memory, 40 threads, 90 open files"]
+        "Resources 10 min after launch: 240 MB memory, 40 threads, 90 open files, "
+        "33 active connections"]
     found[0] = None
     usage.sample()
     assert usage.lines() == ["Resources: unknown"]
@@ -234,7 +235,7 @@ def test_problems_say_how_many_sites_but_not_which(monkeypatch):
         sites={problems.NO_METHOD: one, problems.TIMEOUT: several, problems.REFUSED: many,
                "secret.test": one})
     assert report.endswith(
-        "Problems: connection refused ×105 (2+ sites, one of them ×4), "
+        "Problems: connection refused ×105 (over 2 sites), "
         "connection timeout ×45 (2 sites, one of them ×40), "
         "no method worked ×309 (1 site; last 2 min ago), other ×1")
     assert "secret" not in report and "secret" not in repr(vars(one))
@@ -277,32 +278,71 @@ def test_recovery_is_timed_from_the_first_lookup_with_a_network(place, clock, mo
     app = server.ProxyServer()
     _asks(monkeypatch, clock, True)
     assert dns.secure_dns_times()["recovery"][0] == 0       # nothing had changed
-    dns.clear_caches()
+    dns.expect_recovery()
     clock[0] += 500                                         # nobody looks anything up
     _asks(monkeypatch, clock, None, offline=True)
     clock[0] += 60                                          # the cable is still out
     _asks(monkeypatch, clock, None)                         # connected, but no answer yet
     clock[0] += 2
-    dns.clear_caches()                                      # the desktop repeats itself
+    assert ("Secure DNS back after a wake or network change: never, waiting for 2.0 s now\n"
+            in _report(app))
+    dns.expect_recovery()                                   # and another change
     _asks(monkeypatch, clock, True, takes=0.5)
-    assert dns.secure_dns_times()["recovery"] == (1, 2.5, 2.5)
+    assert dns.secure_dns_times()["recovery"] == (1, 2.5, 2.5, None)
     _asks(monkeypatch, clock, True, takes=0.5)
     assert ("Secure DNS back after a wake or network change: 1 time, last 2.5 s, slowest 2.5 s\n"
             in _report(app))
-    dns.clear_caches()
+    dns.expect_recovery()
     _asks(monkeypatch, clock, True, takes=0.25)
-    assert dns.secure_dns_times()["recovery"] == (2, 0.25, 2.5)
+    assert dns.secure_dns_times()["recovery"] == (2, 0.25, 2.5, None)
 
 
 def test_starting_the_proxy_is_no_recovery(place, clock, monkeypatch):
-    dns.clear_caches()
+    dns.expect_recovery()
     dns.forget_recovery()
     _asks(monkeypatch, clock, True)
     assert dns.secure_dns_times()["recovery"][0] == 0
 
 
+def _recoveries(monkeypatch, clock):
+    before = dns.secure_dns_times()["recovery"][0]
+    _asks(monkeypatch, clock, True)
+    return dns.secure_dns_times()["recovery"][0] - before
+
+
+def test_only_a_wake_or_a_network_change_needs_recovery(place, clock, monkeypatch):
+    asleep = [0.0]
+    monkeypatch.setattr(networks, "suspended_seconds", lambda: asleep[0])
+    monkeypatch.setattr(dns, "_sleep_offset", 0.0)
+    app = server.ProxyServer()
+
+    def signal(*now):
+        place[:] = now
+        dns.clear_caches()
+        app.network_changed()
+        return _recoveries(monkeypatch, clock)
+
+    app._sign_in_over("ended")                              # after a Wi-Fi sign-in
+    assert _recoveries(monkeypatch, clock) == 0
+    assert signal(HOME, "eth0 v4") == 0                     # another way to the same router
+    assert signal(PHONE, "wlan0 v4") == 1
+    assert signal(PHONE, "wlan0 v4") == 0                   # some smaller change
+    assert signal(HOME, "eth0 v4") == 1
+    place[:] = "", ""                                       # unplugged
+    app.network_changed()
+    assert signal(HOME, "eth0 v4") == 1                     # and back
+    assert signal("", "wlan0 v4") == 1                      # another, not named yet
+    assert signal("", "wlan0 v4") == 0
+    assert signal(PHONE, "wlan0 v4") == 0                   # only its name is new
+    asleep[0] = 3600.0
+    dns.clear_caches(resume_only=True)
+    assert _recoveries(monkeypatch, clock) == 1
+    dns.clear_caches(resume_only=True)
+    assert _recoveries(monkeypatch, clock) == 0
+
+
 def test_an_abandoned_lookup_is_no_recovery(place, clock):
-    dns.clear_caches()
+    dns.expect_recovery()
     dns._recovery.asked(clock[0])
     token = dns._lookup_network.set(dns._network - 1)
     try:

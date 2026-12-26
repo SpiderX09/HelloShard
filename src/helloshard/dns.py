@@ -121,12 +121,15 @@ _doh_failed_at: "dict[str, float]" = {}     # when each of those last failed
 
 
 def clear_caches(*, resume_only=False):
-    """Start a new network generation on startup, route changes and resume."""
+    """Start a new network generation on startup, route changes and resume, and
+    after a Wi-Fi sign-in."""
     global _doh_failures, _network, _sleep_offset
     with _dns_lock:
         offset = networks.suspended_seconds()
         if resume_only and offset - _sleep_offset <= 1:
             return
+        if offset - _sleep_offset > 1:
+            _recovery.changed()
         _sleep_offset = offset
         _network += 1
         close_idle()
@@ -136,7 +139,6 @@ def clear_caches(*, resume_only=False):
         _doh_retry_at.clear()
         _doh_failed_at.clear()
         _doh_failures = 0
-        _recovery.changed()
         obsolete = list(_inflight.values())
         _inflight.clear()
     for pending in obsolete:
@@ -225,19 +227,29 @@ def secure_dns_counts():
 def secure_dns_times():
     """What diagnostics say about speed, in seconds: "typical", "most" (19 of 20
     are faster) and "slowest" of the answers, None without any, and "recovery"
-    after wakes and network changes: (how many, the last, the slowest)."""
+    after wakes and network changes: (how many, the last, the slowest, how long
+    the present one is taking so far or None)."""
     with _dns_lock:
         times = sorted(_doh_times)
         found = {"typical": None, "most": None, "slowest": None,
-                 "recovery": (_recovery.count, _recovery.last, _recovery.slowest)}
+                 "recovery": (_recovery.count, _recovery.last, _recovery.slowest,
+                              None if _recovery.since is None
+                              else time.monotonic() - _recovery.since)}
         if times:
             found.update(typical=times[len(times) // 2], slowest=_doh_slowest,
                          most=times[len(times) * 19 // 20])
         return found
 
 
+def expect_recovery():
+    """The network is another one, or back after it was gone. Waking up is
+    noticed here, as a lookup can come before anyone else knows of it."""
+    with _dns_lock:
+        _recovery.changed()
+
+
 def forget_recovery():
-    """Starting the proxy clears the caches too, but is no change of network."""
+    """Nothing before the proxy starts counts."""
     with _dns_lock:
         _recovery.waiting, _recovery.since = False, None
 
@@ -1107,6 +1119,7 @@ def _shared(key, lookup):
     # start again here. The desktop reports one change several times, the last
     # maybe only once the new network works. So a lookup abandoned after its
     # time is up still gets one more try.
+    # So does one that failed for want of a network which is back by now.
     deadline = time.monotonic() + RESOLVE_BUDGET
     interrupted = 0
     while True:
@@ -1114,12 +1127,14 @@ def _shared(key, lookup):
         if interrupted > 1:
             time.sleep(_SETTLE_SECS)
         _check_resume()
+        no_network = offline()
         with _dns_lock:
             network = _network
             scoped = (network, key)
             pending = _inflight.get(scoped)
             if pending is None:
                 pending = Future()
+                pending.no_network = no_network
                 threading.Thread(target=_run_lookup, args=(scoped, pending, lookup),
                                  name="lookup", daemon=True).start()
                 _inflight[scoped] = pending
@@ -1127,7 +1142,7 @@ def _shared(key, lookup):
             result = pending.result()
         except OSError:
             _check_resume()
-            if network == _network:
+            if network == _network and (not pending.no_network or offline()):
                 raise
         else:
             _check_resume()

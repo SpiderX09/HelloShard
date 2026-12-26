@@ -49,19 +49,19 @@ msgstr "В пункте меню приложений нет подходяще�
 msgid "Turns the proxy on at login if you chose that, and otherwise puts back proxy settings after a crash"
 msgstr "Включает прокси при входе в систему, если вы это выбрали, а иначе восстанавливает настройки прокси после сбоя"
 
-#: src/helloshard/dns.py:825
+#: src/helloshard/dns.py:837
 msgid "The address cannot contain spaces"
 msgstr "Адрес не может содержать пробелы"
 
-#: src/helloshard/dns.py:829
+#: src/helloshard/dns.py:841
 msgid "Use an https:// address, for example https://dns.nextdns.io/PROFILE_ID"
 msgstr "Используйте адрес https://, например https://dns.nextdns.io/PROFILE_ID"
 
-#: src/helloshard/dns.py:834
+#: src/helloshard/dns.py:846
 msgid "The address has an invalid port"
 msgstr "В адресе указан недопустимый порт"
 
-#: src/helloshard/dns.py:838
+#: src/helloshard/dns.py:850
 msgid "The address can only use plain ASCII characters"
 msgstr "Адрес может содержать только символы ASCII"
 
@@ -204,120 +204,125 @@ msgid "{host}: no method gets through"
 msgstr "{host}: ни один способ не сработал"
 
 #. Keep each {placeholder} exactly as it is.
-#: src/helloshard/events.py:129
+#: src/helloshard/events.py:128
+msgid "{host}: no answer in time, tried {tried} of {all} methods"
+msgstr "{host}: нет ответа вовремя, испробовано способов: {tried} из {all}"
+
+#. Keep each {placeholder} exactly as it is.
+#: src/helloshard/events.py:131
 msgid "{host}: the connection stopped partway, after {size} KB"
 msgstr "{host}: соединение оборвалось на полпути, после {size} КБ"
 
-#: src/helloshard/events.py:132
+#: src/helloshard/events.py:134
 msgid "An app asked for an address with an invalid port"
 msgstr "Приложение запросило адрес с недопустимым портом"
 
-#: src/helloshard/events.py:135
+#: src/helloshard/events.py:137
 msgid "Refused a request to HelloShard’s own port"
 msgstr "Отклонён запрос к собственному порту HelloShard"
 
 #. Keep each {placeholder} exactly as it is.
-#: src/helloshard/events.py:138
+#: src/helloshard/events.py:140
 msgid "{host}: could not connect"
 msgstr "{host}: не удалось подключиться"
 
 #. Keep each {placeholder} exactly as it is.
-#: src/helloshard/events.py:139
+#: src/helloshard/events.py:141
 msgid "{host}: no answer in time"
 msgstr "{host}: ответ не пришёл вовремя"
 
 #. Keep each {placeholder} exactly as it is.
-#: src/helloshard/events.py:140
+#: src/helloshard/events.py:142
 msgid "{host}: connection refused"
 msgstr "{host}: в соединении отказано"
 
 #. Keep each {placeholder} exactly as it is.
-#: src/helloshard/events.py:141
+#: src/helloshard/events.py:143
 msgid "{host}: your network has no route to it"
 msgstr "{host}: в вашей сети нет маршрута к этому адресу"
 
 #. Keep each {placeholder} exactly as it is.
-#: src/helloshard/events.py:143
+#: src/helloshard/events.py:145
 msgid "{host}: the address could not be looked up"
 msgstr "{host}: не удалось узнать адрес"
 
 #. Keep each {placeholder} exactly as it is.
-#: src/helloshard/events.py:145
+#: src/helloshard/events.py:147
 msgid "{host}: this site does not exist"
 msgstr "{host}: такого сайта нет"
 
 #. Keep each {placeholder} exactly as it is.
-#: src/helloshard/events.py:147
+#: src/helloshard/events.py:149
 msgid "{host}: not a valid site name"
 msgstr "{host}: недопустимое имя сайта"
 
 #. Keep each {placeholder} exactly as it is.
-#: src/helloshard/events.py:150
+#: src/helloshard/events.py:152
 msgid "{host}: this site has no IPv4 or IPv6 address"
 msgstr "{host}: у этого сайта нет адреса IPv4 или IPv6"
 
 #. Keep each {placeholder} exactly as it is.
-#: src/helloshard/events.py:152
+#: src/helloshard/events.py:154
 msgid "{host}: the site’s DNS records are broken"
 msgstr "{host}: записи DNS этого сайта повреждены"
 
 #. Keep each {placeholder} exactly as it is.
-#: src/helloshard/events.py:153
+#: src/helloshard/events.py:155
 msgid "{host}: secure DNS is unavailable"
 msgstr "{host}: защищённый DNS недоступен"
 
 #. Keep each {placeholder} exactly as it is.
-#: src/helloshard/events.py:155
+#: src/helloshard/events.py:157
 msgid "{host}: no network connection"
 msgstr "{host}: нет подключения к сети"
 
 #. Keep each {placeholder} exactly as it is.
-#: src/helloshard/events.py:158
+#: src/helloshard/events.py:160
 msgid "{host}: not opened, as its name points to this computer or a device on your network"
 msgstr "{host}: не открыто, так как имя указывает на этот компьютер или устройство в вашей сети"
 
 #. Keep each {placeholder} exactly as it is.
-#: src/helloshard/events.py:161
+#: src/helloshard/events.py:163
 msgid "{host}: blocked by your DNS service"
 msgstr "{host}: заблокировано вашей службой DNS"
 
 #. Keep each {placeholder} exactly as it is.
-#: src/helloshard/events.py:167
+#: src/helloshard/events.py:169
 msgid "{host}: a secure DNS server showed a certificate that is not valid. It may have changed, or someone may be intercepting the connection."
 msgstr "{host}: защищённый DNS-сервер предъявил недействительный сертификат. Возможно, он изменился или кто-то перехватывает соединение."
 
 #. Keep each {placeholder} exactly as it is.
-#: src/helloshard/events.py:172
+#: src/helloshard/events.py:174
 msgid "{host}: secure DNS is unavailable, trying public DNS"
 msgstr "{host}: защищённый DNS недоступен, пробуем публичный DNS"
 
 #. Keep each {placeholder} exactly as it is.
-#: src/helloshard/events.py:175
+#: src/helloshard/events.py:177
 msgid "{host}: public DNS is unavailable, using system DNS"
 msgstr "{host}: публичный DNS недоступен, используется системный DNS"
 
 #. Keep each {placeholder} exactly as it is.
-#: src/helloshard/events.py:177
+#: src/helloshard/events.py:179
 msgid "{host}: found through public DNS ({ip})"
 msgstr "{host}: адрес найден через публичный DNS ({ip})"
 
 #. Keep each {placeholder} exactly as it is.
-#: src/helloshard/events.py:179
+#: src/helloshard/events.py:181
 msgid "{host}: found through public DNS over TCP ({ip})"
 msgstr "{host}: адрес найден через публичный DNS по TCP ({ip})"
 
 #. Keep each {placeholder} exactly as it is.
-#: src/helloshard/events.py:181
+#: src/helloshard/events.py:183
 msgid "{host}: found an IPv6 address ({ip})"
 msgstr "{host}: найден адрес IPv6 ({ip})"
 
 #. Keep each {placeholder} exactly as it is.
-#: src/helloshard/events.py:183
+#: src/helloshard/events.py:185
 msgid "{host}: found an IPv6 address through public DNS ({ip})"
 msgstr "{host}: адрес IPv6 найден через публичный DNS ({ip})"
 
 #. Keep each {placeholder} exactly as it is.
-#: src/helloshard/events.py:187
+#: src/helloshard/events.py:189
 msgid "{host}: found an IPv6 address through public DNS over TCP ({ip})"
 msgstr "{host}: адрес IPv6 найден через публичный DNS по TCP ({ip})"
 
@@ -329,12 +334,12 @@ msgstr "Без HelloShard"
 msgid "Secure DNS only"
 msgstr "Только защищённый DNS"
 
-#: src/helloshard/server.py:267
+#: src/helloshard/server.py:268
 #: src/helloshard/ui_settings.py:70
 msgid "Secure DNS"
 msgstr "Защищённый DNS"
 
-#: src/helloshard/server.py:268
+#: src/helloshard/server.py:269
 #: src/helloshard/ui_settings.py:380
 msgid "System DNS"
 msgstr "Системный DNS"

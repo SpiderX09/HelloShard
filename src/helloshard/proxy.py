@@ -447,7 +447,8 @@ def _automatic(client, remote, host, port, frag, log_q, early, connect, track, m
     waiting = {}                # descriptor: (socket, index of its method)
     poller = select.poll()
     refusal = None              # the last (socket, reply) that was no handshake
-    index = 0
+    unreachable = None          # why a further connection could not be opened
+    index = attempts = 0
     next_at = 0.0
 
     def moving_on(tried, kind):
@@ -463,11 +464,12 @@ def _automatic(client, remote, host, port, frag, log_q, early, connect, track, m
                 try:
                     remote = connect(min(share, deadline - now))
                 except Exception as e:
-                    _log_failure(log_q, host, port, e)
+                    unreachable = e
                     index = len(tries)      # the site itself cannot be reached now
-                    continue
+                    continue                # an earlier method may still get its answer
                 track(remote)
             tried, index = index, index + 1
+            attempts += 1
             next_at = time.monotonic() + share
             try:
                 send_hello(remote, hello, *tries[tried])
@@ -513,13 +515,20 @@ def _automatic(client, remote, host, port, frag, log_q, early, connect, track, m
             moving_on(tried, "retry_failed")
             if tried + 1 == index:
                 next_at = 0.0               # nothing to wait for
-    log_q.put(events.make("no_method", host=host))
+    # Only a site that every method was tried on says something about methods.
+    if unreachable is not None:
+        _log_failure(log_q, host, port, unreachable)
+    elif attempts < len(tries):
+        log_q.put(events.make("no_time", host=host, tried=attempts, all=len(tries)))
+    else:
+        log_q.put(events.make("no_method", host=host))
     if refusal:
         # Whatever the site said, such as a TLS alert, is the client's to see.
         sock, reply = refusal
         client.sendall(reply)
         return sock, None, None, None, None
-    memory.failed(host, snapshot)
+    if attempts == len(tries):
+        memory.failed(host, snapshot)
     return None, None, None, None, None
 
 

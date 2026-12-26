@@ -14,8 +14,8 @@ from helloshard.config import MAX_CONNECTIONS
 from helloshard.proxy import handle_client
 from helloshard.doh import close_idle
 from helloshard.dns import (
-    clear_caches, forget_recovery, is_stranded, secure_dns_counts, secure_dns_failures,
-    secure_dns_times, secure_dns_works, validate_custom_doh_url)
+    clear_caches, expect_recovery, forget_recovery, is_stranded, secure_dns_counts,
+    secure_dns_failures, secure_dns_times, secure_dns_works, validate_custom_doh_url)
 from helloshard.linuxproxy import (
     UnrecordableProxyValue, proxy_enable, proxy_restore, proxy_update_skip,
     recover_orphaned_proxy,
@@ -182,6 +182,7 @@ class ProxyServer:
         self._sign_in_link = ""      # and networks.link()
         self._network = networks.current(), networks.links()    # the last one seen
         self._other_network_at = None       # since when it may be another one
+        self._was_offline = not self._network[1]
         self._network_changes = 0
         self._network_changed_at = None     # by BOOTTIME, which includes sleep
         self._wakes = 0
@@ -327,13 +328,19 @@ class ProxyServer:
         now = networks.current(), networks.links()
         with self._lock:
             if not now[1]:
+                self._was_offline = True
                 return
+            back, self._was_offline = self._was_offline, False
             if networks.same(now, self._network):
                 # Keep the name until there is another: the router can show up
                 # late, and turn out to be a different one.
                 self._network = now[0] or self._network[0], now[1]
                 self._other_network_at = None
+                if back:
+                    expect_recovery()
                 return
+            if back or self._other_network_at is None:      # not when only named later
+                expect_recovery()
             at = self._other_network_at or time.clock_gettime(time.CLOCK_BOOTTIME)
             if self._network[1]:
                 if not now[0] and not settled:

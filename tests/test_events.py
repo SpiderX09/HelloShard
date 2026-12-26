@@ -14,7 +14,7 @@ from helloshard import events, i18n, problems, shaping
 
 _FIELDS = dict(
     host="site.test", place="site.test", place_in_full="site.test:443", port=8881, fragment=2,
-    doh="on", dns="Secure DNS", method="Name split", next="Record split", error="reason",
+    doh="on", dns="Secure DNS", method="Name split", next="Record split", error="reason", tried=2, all=4,
     limit=256, count=1234, size=16, ip="192.0.2.1")
 
 _SHOWN = {
@@ -119,6 +119,9 @@ _SHOWN = {
         "site.test"),
     "no_method": (
         ("ERROR", "site.test: no method gets through"),
+        "site.test"),
+    "no_time": (
+        ("ERROR", "site.test: no answer in time, tried 2 of 4 methods"),
         "site.test"),
     "cut_off": (
         ("WARNING", "site.test: the connection stopped partway, after 16 KB"),
@@ -263,6 +266,8 @@ _DETAILED = {
         "WARNING", "site.test: no method leads to a secure connection"),
     "no_method": (
         "ERROR", "No method gets through to site.test"),
+    "no_time": (
+        "ERROR", "site.test: no answer in time, tried 2 of 4 methods"),
     "cut_off": (
         "WARNING", "site.test: the connection stopped partway, after 16 KB"),
     "bad_port": (

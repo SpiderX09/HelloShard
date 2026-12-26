@@ -125,6 +125,8 @@ MESSAGES = {
     "no_method": Message("ERROR", "No method gets through to {host}",
                          N_("{host}: no method gets through"),
                          problem=problems.NO_METHOD, menu=True),
+    "no_time": Message("ERROR", N_("{host}: no answer in time, tried {tried} of {all} methods"),
+                       problem=problems.NO_TIME, menu=True),
     "cut_off": Message(
         "WARNING", N_("{host}: the connection stopped partway, after {size} KB"),
         problem=problems.CUT_OFF, menu=True),

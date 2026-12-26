@@ -77,21 +77,23 @@ class Usage:
         self._threads = self._files = 0
         self._early = None
 
-    def sample(self):
-        """Called several times a second. Shorter peaks can be missed."""
+    def sample(self, connections=0):
+        """Called several times a second. Shorter peaks can be missed.
+        `connections` is how many are open."""
         now = time.monotonic()
         if now - self._looked >= self._EVERY:
             self._looked = now
-            self._look(now)
+            self._look(now, connections)
 
-    def _look(self, now):
+    def _look(self, now, connections=None):
         found = _measure()
         if found is not None:
             memory, _most, threads, files = found
             self._threads = max(self._threads, threads)
             self._files = max(self._files, files)
-            if self._early is None and now - self._began >= self.EARLY:
-                self._early = memory, threads, files
+            if (self._early is None and connections is not None
+                    and now - self._began >= self.EARLY):
+                self._early = connections, memory, threads, files
         return found
 
     def lines(self):
@@ -102,8 +104,9 @@ class Usage:
         lines = [f"Resources: {self._shown(memory, threads, files)}",
                  f"Resources at most: {self._shown(most, self._threads, self._files)}"]
         if self._early is not None:
+            connections, *early = self._early
             lines.append(f"Resources {self.EARLY // 60} min after launch: "
-                         f"{self._shown(*self._early)}")
+                         f"{self._shown(*early)}, {connections} active connections")
         return lines
 
     @staticmethod
@@ -130,10 +133,13 @@ def _health(health):
     if times["typical"] is not None:
         speed = (f"typically {_duration(times['typical'])}, 19 of 20 within "
                  f"{_duration(times['most'])}, slowest {_duration(times['slowest'])}")
-    count, last, slowest = times["recovery"]
+    count, last, slowest, waiting = times["recovery"]
     recovery = "not measured"
     if count:
-        recovery = f"{count} time{'s' * (count > 1)}, last {_duration(last)}, slowest {_duration(slowest)}"
+        recovery = (f"{count} time{'s' * (count > 1)}, last {_duration(last)}, "
+                    f"slowest {_duration(slowest)}")
+    if waiting is not None:
+        recovery = f"{recovery if count else 'never'}, waiting for {_duration(waiting)} now"
     return [
         f"Running for: {since}",
         f"Secure DNS lookups: {lookups}",
@@ -167,8 +173,9 @@ class Sites:
     def __str__(self):
         if len(self._counts) == 1:
             return "1 site"
-        return (f"{len(self._counts)}{'+' * self._more} sites, "
-                f"one of them ×{max(self._counts.values(), default=0)}")
+        if self._more:          # the worst may be one that was not remembered
+            return f"over {len(self._counts)} sites"
+        return f"{len(self._counts)} sites, one of them ×{max(self._counts.values(), default=0)}"
 
 
 def report(settings, custom_resolver, running, total, problems, toolkit, remembered=0,

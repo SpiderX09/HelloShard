@@ -66,3 +66,31 @@ def test_the_backup_still_knows_names_on_a_network_without_internet(monkeypatch)
     monkeypatch.setattr(dns, "_public_only", lambda _host, ips, secure: ips)
     assert dns._resolve_name("wiki.example", True, queue.Queue(),
                              allow_fallback=True) == "192.0.2.9"
+
+
+def test_a_network_that_returns_just_after_a_lookup_failed(monkeypatch):
+    """Its failure says nothing about secure DNS, and the app gets its answer."""
+    connected, tries = [False], []
+
+    def lookup():
+        tries.append(1)
+        if len(tries) == 1:
+            connected[0] = True         # before anyone asks why it failed
+            raise dns._secure_dns_error("a.test")
+        return "192.0.2.1"
+
+    monkeypatch.setattr(dns, "offline", lambda: not connected[0])
+    assert dns._shared("a.test", lookup) == "192.0.2.1" and len(tries) == 2
+
+
+def test_a_lookup_without_a_network_is_not_repeated(monkeypatch):
+    tries = []
+
+    def lookup():
+        tries.append(1)
+        raise dns._no_network_error("a.test")
+
+    monkeypatch.setattr(dns, "offline", lambda: True)
+    with pytest.raises(OSError):
+        dns._shared("a.test", lookup)
+    assert len(tries) == 1
