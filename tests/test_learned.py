@@ -1,6 +1,7 @@
 """The per-site memory behind the Automatic method."""
 from __future__ import annotations
 
+import socket
 import json
 import sys
 import time
@@ -260,3 +261,32 @@ def test_previous_failures_do_not_shorten_first_attempt_after_transition(tmp_pat
         location[0] = "work"
     assert not memory.failed_lately("slow.test")
     assert memory.order("fast.test", 2)[0][0] == shaping.SPLIT_NAME
+
+
+def test_the_link_tells_unnamed_networks_apart(tmp_path, monkeypatch):
+    monkeypatch.setattr(networks, "_PROC", tmp_path)
+    own = {socket.AF_INET: "192.0.2.4", socket.AF_INET6: "2001:db8:0:1::5"}
+    monkeypatch.setattr(networks, "_own_address", lambda family, towards: own[family])
+    assert networks.link() == ""
+    zero = "0" * 32
+    prefix = "20010db8000000010000000000000000"
+    router = "fe800000000000000000000000000001"
+    (tmp_path / "ipv6_route").write_text(
+        f"{prefix} 40 {zero} 00 {zero} 00000064 1 0 00000001 wlan0\n"
+        f"{zero} 00 {zero} 00 {router} 00000064 1 0 00000003 wlan0\n"
+        f"{prefix[:-1]}5 80 {zero} 00 {zero} 00000000 1 0 80200001 wlan0\n"
+        f"20010db8000000020000000000000000 40 {zero} 00 {router} 00000064 1 0 00000003 wlan0\n"
+        f"{zero} 00 {zero} 00 {zero} ffffffff 1 0 00200200 lo\n")
+    header = "Iface Destination Gateway Flags RefCnt Use Metric Mask MTU Window IRTT\n"
+    (tmp_path / "route").write_text(header)
+    ipv6_only = networks.link()
+    assert ipv6_only == f"wlan0 {router} 20010db800000001"
+    own[socket.AF_INET6] = "2001:db8:0:1::99"       # a new privacy address
+    assert networks.link() == ipv6_only
+    own[socket.AF_INET6] = "2001:db8:0:9::99"
+    assert networks.link() != ipv6_only
+    assert list(map(str, networks.ipv6_neighbours())) == ["2001:db8:0:1::/64"]
+    (tmp_path / "route").write_text(
+        header + "wlan0 00000000 010200C0 0003 0 0 600 00000000 0 0 0\n")
+    assert networks.link() == "wlan0 010200C0 192.0.2.4"
+    assert networks.current() == ""

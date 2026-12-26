@@ -11,6 +11,9 @@ import helloshard.server as server_module
 from helloshard import dns, signin
 from helloshard.server import ProxyServer
 
+# Networks are told apart by their router's hardware address.
+HOTEL, HOME, AIRPORT = "02:00:00:00:00:01", "02:00:00:00:00:02", "02:00:00:00:00:03"
+
 
 def run(works, expected=True, limit=5.0):
     outcomes, done = [], threading.Event()
@@ -79,7 +82,7 @@ def hotel(monkeypatch):
         def log_message(self, *args):
             pass
 
-    online, place = threading.Event(), ["hotel"]
+    online, place = threading.Event(), [HOTEL]
     system_lookups = []
     real = socket.getaddrinfo
 
@@ -102,6 +105,7 @@ def hotel(monkeypatch):
     monkeypatch.setattr(server_module, "proxy_enable", lambda addr, skip=(): None)
     monkeypatch.setattr(server_module, "proxy_restore", lambda: "restored")
     monkeypatch.setattr(server_module.networks, "current", lambda: place[0])
+    monkeypatch.setattr(server_module.networks, "link", lambda: "wlan0 router me")
     with ThreadingHTTPServer(("127.0.0.1", 0), Portal) as portal:
         threading.Thread(target=portal.serve_forever, daemon=True).start()
         server = ProxyServer()
@@ -153,7 +157,7 @@ def test_another_network_ends_the_sign_in(hotel):
     place[0] = ""                           # between two networks
     server.network_changed()
     assert server.signing_in
-    place[0] = "home"
+    place[0] = HOME
     server.network_changed()
     assert not server.signing_in and not server.signed_in
     assert get()[0] == 502
@@ -166,7 +170,7 @@ def test_a_finished_sign_in_counts_only_for_its_network(hotel):
     wait_until_over(server)
     server.network_changed()
     assert server.signed_in
-    place[0] = "airport"
+    place[0] = AIRPORT
     server.network_changed()
     assert not server.signed_in
 
@@ -175,7 +179,7 @@ def test_a_router_that_shows_up_late_is_the_same_network(hotel):
     server, _get, _online, place, _lookups = hotel
     place[0] = ""
     server.begin_sign_in()
-    place[0] = "hotel"
+    place[0] = HOTEL
     server.network_changed()
     assert server.signing_in
 
@@ -247,15 +251,15 @@ def test_router_change_before_desktop_notification(hotel):
     server, get, _online, place, lookups = hotel
     place[0] = ""
     server.begin_sign_in()
-    place[0] = "hotel"
+    place[0] = HOTEL
     assert get()[0] == 200
     lookups.clear()
     place[0] = ""
     assert get()[0] == 502 and not lookups
-    place[0] = "hotel"
+    place[0] = HOTEL
     assert get()[0] == 200
     lookups.clear()
-    place[0] = "airport"
+    place[0] = AIRPORT
     assert get()[0] == 502
     assert not lookups and not server.signing_in
 
@@ -284,3 +288,30 @@ def test_automatic_retry_after_sign_in_uses_secure_dns(hotel, monkeypatch):
                                 network_dns=server._network_dns_allowed)
     assert results == ["secure DNS unavailable"]
     assert lookups == ["portal.test"]  # only the initial connection
+
+
+@pytest.mark.parametrize("before, after, allowed", [
+    (("", "wlan0 A me"), ("", "wlan0 A me"), True),
+    (("", "wlan0 A me"), ("aa:aa", "wlan0 A me"), True),       # its router showed up late
+    (("", "wlan0 A me"), ("bb:bb", "wlan0 B me"), False),
+    (("", "wlan0 A me"), ("", "wlan0 A another"), False),
+    (("", "wlan0 A me"), ("", ""), False),
+    (("", ""), ("aa:aa", "wlan0 A me"), False),
+    (("wwan0", "wwan0 0 me"), ("wwan0", "wwan0 0 another"), False),
+    (("aa:aa", "wlan0 A me"), ("aa:aa", "wlan0 A another"), True),
+    (("aa:aa", "wlan0 A me"), ("bb:bb", "wlan0 A me"), False)])
+@pytest.mark.parametrize("told", [False, True])
+def test_permission_never_moves_to_another_network(hotel, monkeypatch, before, after, allowed, told):
+    server, get, _online, place, lookups = hotel
+    link = [before[1]]
+    monkeypatch.setattr(server_module.networks, "link", lambda: link[0])
+    place[0] = before[0]
+    server.begin_sign_in()
+    place[0], link[0] = after
+    if told:                                # or a request beats the desktop's word
+        server.network_changed()
+    assert get()[0] == (200 if allowed else 502)
+    assert bool(lookups) == server.signing_in == allowed
+    if not allowed:                         # going back does not revive it
+        place[0], link[0] = before
+        assert get()[0] == 502 and not lookups

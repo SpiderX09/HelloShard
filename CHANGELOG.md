@@ -6,6 +6,26 @@ for its history. The Linux application has been rebranded from SNIper to
 HelloShard; saved preferences and proxy recovery files retain their old paths
 to keep existing installations working.
 
+## 2.25.1 — 2026-12-26
+
+### Privacy
+
+- **Wi-Fi sign-in could stay allowed on another network.** The permission to use
+  a network's own DNS ends when you switch networks, but HelloShard could not
+  always tell: not on IPv6-only networks, on mobile data, or before the router
+  was visible. It now also compares the router's address and your own, and ends
+  the permission if they change. You may need to choose **Sign In to Wi-Fi…**
+  again.
+
+### Security
+
+- **Sites could reach nearby devices with a public IPv6 address.** HelloShard
+  refuses a site name that points into your network, but devices there often
+  have public IPv6 addresses too. Those on the same network as your computer are
+  now refused, and so are private addresses written in the form IPv6-only
+  networks use for IPv4 (`64:ff9b::/96`). If you open your own device by such a
+  name, add it to **Sites that skip HelloShard**.
+
 ## 2.25.0 — 2026-12-25
 
 - After sleep, the first secure lookup can refresh DNS before the window
