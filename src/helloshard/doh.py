@@ -9,6 +9,9 @@ import socket
 import ssl
 import threading
 import time
+import weakref
+from concurrent.futures import Future, InvalidStateError
+from concurrent.futures import TimeoutError as FutureTimeout
 from itertools import zip_longest
 
 from helloshard.config import _DOH_FRAGMENT_SIZE
@@ -46,6 +49,54 @@ _verified = {}
 _VERIFIED_FOR = 3600.0
 
 
+# Every socket in use. After a network change nobody waits for their answers.
+_live = weakref.WeakSet()
+
+
+def _socket(family, kind, proto):
+    sock = socket.socket(family, kind, proto)
+    with _lock:
+        _live.add(sock)
+    return sock
+
+
+# Names being looked up: one thread per name and network, however many wait. The
+# system's own lookup has no time limit and cannot be stopped.
+_finding = {}
+
+
+def _find(host, port, remaining):
+    if _is_address(host):
+        return socket.getaddrinfo(host, port, type=socket.SOCK_STREAM)
+    with _lock:
+        key = (_generation, host, port)
+        found = _finding.get(key)
+        if found is None:
+            found = Future()
+            threading.Thread(target=_look_up, args=(key, found), name="resolver address",
+                             daemon=True).start()
+            _finding[key] = found
+    try:
+        return found.result(timeout=remaining())
+    except FutureTimeout:
+        raise TimeoutError(f"No address for {host} in time") from None
+
+
+def _look_up(key, found):
+    result = error = None
+    try:
+        result = socket.getaddrinfo(*key[1:], type=socket.SOCK_STREAM)
+    except Exception as exc:
+        error = exc
+    with _lock:
+        _finding.pop(key, None)
+    with contextlib.suppress(InvalidStateError):    # the network changed meanwhile
+        if error is not None:
+            found.set_exception(error)
+        else:
+            found.set_result(result)
+
+
 def _connect_again(host, port, remaining):
     """A connection to the address that last proved to be this resolver, or
     None. Its certificate is checked as always."""
@@ -57,7 +108,7 @@ def _connect_again(host, port, remaining):
     family, kind, proto, address = entry
     sock = None
     try:
-        sock = socket.socket(family, kind, proto)
+        sock = _socket(family, kind, proto)
         sock.settimeout(remaining() / 2)        # the rest is for looking it up
         sock.connect(address)
         return sock
@@ -93,7 +144,7 @@ def _is_address(host):
 def _connect(host, port, remaining):
     """Connect to a resolver, sharing the time left between its addresses, so
     one that never answers cannot use it all up."""
-    found = socket.getaddrinfo(host, port, type=socket.SOCK_STREAM)
+    found = _find(host, port, remaining)
     families = [[entry for entry in found if entry[0] == family]
                 for family in dict.fromkeys(entry[0] for entry in found)]
     order = [entry for group in zip_longest(*families) for entry in group if entry]
@@ -103,7 +154,7 @@ def _connect(host, port, remaining):
     for index, (family, kind, proto, _name, address) in enumerate(order):
         sock = None
         try:
-            sock = socket.socket(family, kind, proto)
+            sock = _socket(family, kind, proto)
             sock.settimeout(remaining() / (len(order) - index))
             sock.connect(address)
         except OSError as exc:
@@ -239,13 +290,23 @@ _generation = 0
 
 
 def close_idle():
+    """Start afresh, as after a network change: close the spare connections and
+    end the requests under way, whose threads would wait for nothing."""
     global _generation
     with _lock:
         _generation += 1
+        for sock in list(_live):
+            with contextlib.suppress(OSError):
+                sock.shutdown(socket.SHUT_RDWR)     # its own thread closes it
+        abandoned = list(_finding.values())
+        _finding.clear()
         for _key, conn in _idle:
             conn.close()
         _idle.clear()
         _good_address.clear()
+    for found in abandoned:
+        with contextlib.suppress(InvalidStateError):
+            found.set_exception(ConnectionAbortedError("The network changed"))
 
 
 def _take(key):
@@ -307,7 +368,8 @@ def get(server_host, path_with_query, headers, timeout, *, tls_hostname,
                 conn = None
             return status, body
         except (OSError, http.client.HTTPException):
-            if not reused or time.monotonic() >= deadline:
+            if (not reused or time.monotonic() >= deadline
+                    or generation != _generation):
                 raise
         finally:
             if conn is not None:

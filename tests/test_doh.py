@@ -215,6 +215,55 @@ def test_a_new_network_need_not_name_the_resolver_first(resolver, monkeypatch):
         doh.close_idle()
 
 
+def _ask(host, port, timeout):
+    return doh.get(host, "/q", {}, timeout, tls_hostname=host, host_header=host,
+                   port=port, endpoint="stuck")
+
+
+def test_a_network_change_ends_requests_under_way():
+    """Or their threads and open files pile up while a network flaps."""
+    with socket.create_server(("127.0.0.1", 0)) as silent, ThreadPoolExecutor(8) as pool:
+        waiting = [pool.submit(_ask, "127.0.0.1", silent.getsockname()[1], 20)
+                   for _ in range(8)]
+        accepted = [silent.accept()[0] for _ in range(8)]
+        began = time.monotonic()
+        doh.close_idle()
+        for request in waiting:
+            with pytest.raises(OSError):
+                request.result(timeout=5)
+        assert time.monotonic() - began < 2
+        for sock in accepted:
+            sock.close()
+
+
+def test_a_silent_system_dns_holds_up_one_thread_and_only_for_the_time_allowed(monkeypatch):
+    monkeypatch.setattr(doh, "_verified", {})
+    release, asked = threading.Event(), []
+
+    def silent(host, *_args, **_kwargs):
+        asked.append(host)
+        release.wait(10)
+        raise socket.gaierror(socket.EAI_AGAIN, "no answer")
+
+    monkeypatch.setattr(socket, "getaddrinfo", silent)
+    doh.close_idle()
+    try:
+        with ThreadPoolExecutor(6) as pool:
+            began = time.monotonic()
+            for request in [pool.submit(_ask, "dns.test", 443, 0.5) for _ in range(6)]:
+                with pytest.raises(TimeoutError):
+                    request.result(timeout=5)
+            assert time.monotonic() - began < 2 and asked == ["dns.test"]
+            waiting = pool.submit(_ask, "dns.test", 443, 20)
+            time.sleep(0.2)
+            doh.close_idle()                    # another network: do not wait for the old one
+            with pytest.raises(OSError):
+                waiting.result(timeout=2)
+    finally:
+        release.set()
+        doh.close_idle()
+
+
 @pytest.mark.parametrize("framing", [
     b"Content-Length: 8\r\n\r\nshort",
     b"Content-Length: 65536\r\n\r\n",

@@ -842,6 +842,8 @@ def _doh_lookup(hostname, qtype_name, qtype_num, log_q, deadline=None,
                                         if _doh_demoted(entry[0]) else -1.0))
 
     for srv, server_host, port, tls_hostname, host_header, path in servers:
+        if _outdated():
+            raise _Abandoned("Network changed during DNS lookup")
         # Endpoint paths and queries identify profiles. Keep them in the
         # transport and cache keys, outside Activity and its clipboard export.
         display = "custom resolver" if custom_doh_url else srv
@@ -1171,6 +1173,9 @@ def _resolve_name(hostname, use_doh, log_q, custom_doh_url=None,
         # Ordinary DNS is readable by the network, so it is never used
         # unless the user chose to allow it.
         raise _lookup_error(hostname)
+    elif _outdated():
+        # Nobody waits for this any more, so ordinary DNS need not see it.
+        raise _Abandoned("Network changed during DNS lookup")
     elif offline():
         # Public DNS is out of reach too. The system may still know names on a
         # network that has no internet access.
