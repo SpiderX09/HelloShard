@@ -150,7 +150,7 @@ A public name can also point at your own computer, router or another device on y
 
 When a site has several addresses, HelloShard tries IPv4 first. If the connection fails or takes more than 250 milliseconds, it can try another address, including IPv6 when available. These attempts share a ten-second connection timeout. Only the first successful connection receives the browser’s data. Once a site responds, HelloShard passes its response back to the browser, including any access restrictions.
 
-When the desktop reports a network change or the computer wakes from sleep, HelloShard clears cached DNS answers, resolver failures and IPv4 and IPv6 route information. It closes the idle secure DNS connections and starts interrupted lookups again at once, without waiting for those stuck on the old network. The first lookup after waking checks for sleep even if the window has not refreshed yet. Automatic ignores late results from the previous connection. When another route becomes available, HelloShard closes connections whose local address is gone so apps can reconnect. Other connections stay open. If the network switch interrupted a download or stream, you may need to retry it in the app. A site that stops acknowledging data is given up after two minutes.
+When the desktop reports a network change or the computer wakes from sleep, HelloShard clears cached DNS answers, resolver failures and IPv4 and IPv6 route information. It closes its secure DNS connections and starts interrupted lookups again at once, without waiting for those stuck on the old network. The first lookup after waking checks for sleep even if the window has not refreshed yet. Automatic ignores late results from the previous connection. When another route becomes available, HelloShard closes connections whose local address is gone so apps can reconnect. Other connections stay open. If the network switch interrupted a download or stream, you may need to retry it in the app. A site that stops acknowledging data is given up after two minutes.
 
 Your network can still see the IP addresses you connect to.
 
@@ -353,7 +353,7 @@ When you change interface text in the code, run `python3 packaging/translations.
 ## Making a release
 
 1. Set the new version in `src/helloshard/__init__.py`, `packaging/debian/control`, the README's install steps, `CHANGELOG.md` and the releases in `packaging/io.github.SpiderX09.HelloShard.metainfo.xml`.
-2. Once the change is on `main` and its tests pass, push a tag: `git tag v2.28.2 && git push origin v2.28.2`.
+2. Once the change is on `main` and its tests pass, push a tag: `git tag v2.28.3 && git push origin v2.28.3`.
 
 GitHub then tests it, builds the package and the Flatpak, publishes the release and updates the apt repository. The repository lives in a release named `apt`, a prerelease that is never marked latest, because networks that block GitHub Pages usually still allow GitHub release downloads. A copy also goes to GitHub Pages for 2.2.0, which pointed there. The repository is signed with the key in the `APT_SIGNING_KEY` secret. Its public half is `packaging/apt/helloshard-archive-keyring.asc`, which the package installs, and the release fails if the two do not match.
 

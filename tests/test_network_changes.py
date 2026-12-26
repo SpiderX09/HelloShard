@@ -127,6 +127,32 @@ def test_a_stuck_lookup_does_not_hold_up_the_new_network(monkeypatch):
             release.set()
 
 
+def test_an_abandoned_lookup_does_not_go_on_to_ordinary_dns(monkeypatch):
+    release, asked = _stuck_at_first(monkeypatch)
+    ordinary, ended = [], threading.Event()
+    monkeypatch.setattr(dns, "_resolve_via_public_udp",
+                        lambda host, *_args, **_kwargs: ordinary.append(host))
+    real = dns._resolve_name
+
+    def resolve_name(*args, **kwargs):
+        try:
+            return real(*args, **kwargs)
+        finally:
+            if asked.is_set() and release.is_set():
+                ended.set()
+
+    monkeypatch.setattr(dns, "_resolve_name", resolve_name)
+    with ThreadPoolExecutor(1) as pool:
+        waiting = pool.submit(dns.resolve_doh, "stuck.test", True, queue.Queue(),
+                              allow_fallback=True)
+        assert asked.wait(2)
+        dns.clear_caches()
+        assert waiting.result(timeout=2) == "192.0.2.1"
+        release.set()
+        assert ended.wait(2)
+    assert ordinary == []
+
+
 def test_a_network_that_took_long_to_answer_still_gets_its_turn(monkeypatch):
     """The desktop's last signal can come after more than a lookup's time."""
     monkeypatch.setattr(dns, "RESOLVE_BUDGET", 0.3)
