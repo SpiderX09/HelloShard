@@ -8,6 +8,7 @@ from __future__ import annotations
 import os
 import platform
 import time
+from collections import Counter
 from pathlib import Path
 
 from helloshard import __version__, in_flatpak, problems as kinds, shaping
@@ -145,13 +146,38 @@ def _health(health):
     ]
 
 
+class Sites:
+    """How many sites a kind of problem concerned, and how often the worst of
+    them. Tells one broken server from a wider problem. Keeps only what Python's
+    hash() gives, which differs at each launch, never a name."""
+
+    MOST = 1000             # to remember
+
+    def __init__(self):
+        self._counts = Counter()
+        self._more = False
+
+    def add(self, site, count):
+        key = hash(site.lower().rstrip("."))
+        if key in self._counts or len(self._counts) < self.MOST:
+            self._counts[key] += count
+        else:
+            self._more = True
+
+    def __str__(self):
+        if len(self._counts) == 1:
+            return "1 site"
+        return (f"{len(self._counts)}{'+' * self._more} sites, "
+                f"one of them ×{max(self._counts.values(), default=0)}")
+
+
 def report(settings, custom_resolver, running, total, problems, toolkit, remembered=0,
            *, matches=None, pending=False, active=0, signing_in=False, health=None,
-           usage=None, ages=None):
+           usage=None, ages=None, sites=None):
     """`problems` maps each kind in problems.py to its count. `remembered` is how many sites
     Automatic keeps a method for: the count only, never the sites. `health` is
     what ProxyServer.health() gives, `usage` a Usage. `ages` maps kinds of problem
-    to the seconds since each last happened."""
+    to the seconds since each last happened, and `sites` to their Sites."""
     def onoff(value):
         return "on" if value else "off"
 
@@ -165,8 +191,10 @@ def report(settings, custom_resolver, running, total, problems, toolkit, remembe
             last[label] = min(last.get(label, ages[kind]), ages[kind])
 
     def seen(kind):
-        when = f" (last {_span(last[kind])} ago)" if kind in last else ""
-        return f"{kind} ×{counts[kind]}{when}"
+        details = [str(sites[kind])] if sites and kind in sites else []
+        if kind in last:
+            details.append(f"last {_span(last[kind])} ago")
+        return f"{kind} ×{counts[kind]}" + (f" ({'; '.join(details)})" if details else "")
 
     method = settings["method"]
     route = "unknown" if matches is None else ("matches" if matches else "changed")

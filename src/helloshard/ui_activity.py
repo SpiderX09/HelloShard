@@ -90,7 +90,8 @@ class ActivityPage:
         omitted, runs = self.proxy.log_q.drain(LOG_DRAIN_PER_TICK)
         for event, count in runs:
             if event[0] in ("WARNING", "ERROR"):
-                self._saw_problem(getattr(event, "problem", problems.OTHER), count)
+                self._saw_problem(getattr(event, "problem", problems.OTHER), count,
+                                  getattr(event, "fields", {}).get("host"))
             entry = self._wording(event)
             if entry is not None:
                 fresh.append((*entry, count, self._site_of(event)))
@@ -103,9 +104,11 @@ class ActivityPage:
         if fresh:
             self._add_entries(fresh)
 
-    def _saw_problem(self, kind, count):
+    def _saw_problem(self, kind, count, site=None):
         self.problems_seen[kind] += count
         self.problems_at[kind] = time.clock_gettime(time.CLOCK_BOOTTIME)
+        if site:
+            self.problem_sites[kind].add(site, count)
 
     def _wording(self, event):
         """(level, text, English text) to list, or None to leave the event out."""
@@ -255,7 +258,8 @@ class ActivityPage:
             total, self.problems_seen, toolkit,
             len(learned.shared()), matches=matches, pending=session != current,
             active=active, signing_in=self._signing_in, health=self.proxy.health(),
-            usage=self.usage, ages={kind: now - at for kind, at in self.problems_at.items()})
+            usage=self.usage, ages={kind: now - at for kind, at in self.problems_at.items()},
+            sites=self.problem_sites)
 
     def _copy_diagnostics(self, *_args):
         self._drain_log()

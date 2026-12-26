@@ -95,7 +95,7 @@ msgid "The proxy stopped unexpectedly"
 msgstr ""
 
 #: src/helloshard/events.py:56
-#: src/helloshard/ui.py:498
+#: src/helloshard/ui.py:499
 msgid "Your previous proxy settings were restored."
 msgstr ""
 
@@ -395,22 +395,22 @@ msgid "Open HelloShard"
 msgstr ""
 
 #: src/helloshard/shellext.py:21
-#: src/helloshard/ui.py:323
+#: src/helloshard/ui.py:324
 msgid "Proxy is on"
 msgstr ""
 
 #: src/helloshard/shellext.py:21
-#: src/helloshard/ui.py:321
+#: src/helloshard/ui.py:322
 msgid "Proxy is off"
 msgstr ""
 
 #: src/helloshard/shellext.py:22
-#: src/helloshard/ui.py:322
+#: src/helloshard/ui.py:323
 msgid "Starting…"
 msgstr ""
 
 #: src/helloshard/shellext.py:22
-#: src/helloshard/ui.py:324
+#: src/helloshard/ui.py:325
 msgid "Stopping…"
 msgstr ""
 
@@ -424,253 +424,253 @@ msgstr ""
 msgid "Port {port} is not allowed. Choose one above 1024 in Settings."
 msgstr ""
 
-#: src/helloshard/ui.py:119
-#: src/helloshard/ui.py:199
-msgid "Home"
-msgstr ""
-
 #: src/helloshard/ui.py:120
 #: src/helloshard/ui.py:200
-msgid "Activity"
+msgid "Home"
 msgstr ""
 
 #: src/helloshard/ui.py:121
 #: src/helloshard/ui.py:201
+msgid "Activity"
+msgstr ""
+
+#: src/helloshard/ui.py:122
+#: src/helloshard/ui.py:202
 msgid "Settings"
 msgstr ""
 
-#: src/helloshard/ui.py:130
-#: src/helloshard/ui.py:203
+#: src/helloshard/ui.py:131
+#: src/helloshard/ui.py:204
 msgid "Keep Running in Background"
 msgstr ""
 
-#: src/helloshard/ui.py:131
+#: src/helloshard/ui.py:132
 msgid "Sign In to Wi-Fi…"
 msgstr ""
 
-#: src/helloshard/ui.py:132
-#: src/helloshard/ui.py:202
-#: src/helloshard/ui.py:221
+#: src/helloshard/ui.py:133
+#: src/helloshard/ui.py:203
+#: src/helloshard/ui.py:222
 msgid "Keyboard Shortcuts"
 msgstr ""
 
-#: src/helloshard/ui.py:133
+#: src/helloshard/ui.py:134
 msgid "About HelloShard"
 msgstr ""
 
-#: src/helloshard/ui.py:134
-#: src/helloshard/ui.py:205
+#: src/helloshard/ui.py:135
+#: src/helloshard/ui.py:206
 msgid "Quit"
 msgstr ""
 
-#: src/helloshard/ui.py:136
+#: src/helloshard/ui.py:137
 msgid "Main Menu"
 msgstr ""
 
-#: src/helloshard/ui.py:196
+#: src/helloshard/ui.py:197
 msgid "Turn proxy on or off"
 msgstr ""
 
-#: src/helloshard/ui.py:197
+#: src/helloshard/ui.py:198
 #: src/helloshard/ui_activity.py:59
 #: src/helloshard/ui_activity.py:60
 msgid "Search activity"
 msgstr ""
 
-#: src/helloshard/ui.py:198
+#: src/helloshard/ui.py:199
 #: src/helloshard/ui_finder.py:145
 msgid "Find What Works"
 msgstr ""
 
-#: src/helloshard/ui.py:204
+#: src/helloshard/ui.py:205
 msgid "Close window"
 msgstr ""
 
-#: src/helloshard/ui.py:248
+#: src/helloshard/ui.py:249
 msgid "Uptime"
 msgstr ""
 
-#: src/helloshard/ui.py:249
+#: src/helloshard/ui.py:250
 msgid "Open now"
 msgstr ""
 
-#: src/helloshard/ui.py:250
+#: src/helloshard/ui.py:251
 msgid "Connections"
 msgstr ""
 
-#: src/helloshard/ui.py:255
+#: src/helloshard/ui.py:256
 msgid "Proxy address"
 msgstr ""
 
-#: src/helloshard/ui.py:258
+#: src/helloshard/ui.py:259
 msgid "Copy Address"
 msgstr ""
 
-#: src/helloshard/ui.py:261
+#: src/helloshard/ui.py:262
 #: src/helloshard/ui_settings.py:67
 msgid "DNS"
 msgstr ""
 
-#: src/helloshard/ui.py:262
+#: src/helloshard/ui.py:263
 #: src/helloshard/ui_settings.py:35
 msgid "Method"
 msgstr ""
 
-#: src/helloshard/ui.py:266
+#: src/helloshard/ui.py:267
 msgid "Site Still Blocked?"
 msgstr ""
 
-#: src/helloshard/ui.py:319
+#: src/helloshard/ui.py:320
 msgid "Stop Proxy"
 msgstr ""
 
-#: src/helloshard/ui.py:319
+#: src/helloshard/ui.py:320
 msgid "Start Proxy"
 msgstr ""
 
-#: src/helloshard/ui.py:321
+#: src/helloshard/ui.py:322
 msgid "Apps connect directly. Press the button to start."
 msgstr ""
 
-#: src/helloshard/ui.py:322
+#: src/helloshard/ui.py:323
 msgid "Pointing GNOME at HelloShard"
 msgstr ""
 
-#: src/helloshard/ui.py:323
+#: src/helloshard/ui.py:324
 msgid "Apps that use the system proxy go through HelloShard"
 msgstr ""
 
-#: src/helloshard/ui.py:324
+#: src/helloshard/ui.py:325
 msgid "Restoring your proxy settings"
 msgstr ""
 
-#: src/helloshard/ui.py:352
+#: src/helloshard/ui.py:353
 msgid "Fix the custom resolver URL first"
 msgstr ""
 
-#: src/helloshard/ui.py:421
+#: src/helloshard/ui.py:422
 msgid "Your proxy settings could not be restored, so apps may be offline"
 msgstr ""
 
-#: src/helloshard/ui.py:422
+#: src/helloshard/ui.py:423
 msgid "Try Again"
 msgstr ""
 
-#: src/helloshard/ui.py:424
+#: src/helloshard/ui.py:425
 msgid "GNOME proxy settings changed"
 msgstr ""
 
-#: src/helloshard/ui.py:424
+#: src/helloshard/ui.py:425
 msgid "Use HelloShard"
 msgstr ""
 
-#: src/helloshard/ui.py:426
+#: src/helloshard/ui.py:427
 msgid "Secure DNS is off while you sign in to this network"
 msgstr ""
 
-#: src/helloshard/ui.py:427
+#: src/helloshard/ui.py:428
 msgid "Turn On Now"
 msgstr ""
 
-#: src/helloshard/ui.py:429
+#: src/helloshard/ui.py:430
 #: src/helloshard/ui_network.py:77
 msgid "This network wants you to sign in"
 msgstr ""
 
-#: src/helloshard/ui.py:429
+#: src/helloshard/ui.py:430
 #: src/helloshard/ui_network.py:81
 msgid "Sign In…"
 msgstr ""
 
-#: src/helloshard/ui.py:434
+#: src/helloshard/ui.py:435
 msgid "Restart the proxy to use your new settings"
 msgstr ""
 
-#: src/helloshard/ui.py:434
+#: src/helloshard/ui.py:435
 msgid "Restart"
 msgstr ""
 
-#: src/helloshard/ui.py:438
+#: src/helloshard/ui.py:439
 msgid "Secure DNS cannot be reached, so sites may not load"
 msgstr ""
 
-#: src/helloshard/ui.py:439
+#: src/helloshard/ui.py:440
 msgid "DNS Settings"
 msgstr ""
 
 #. Keep each {placeholder} exactly as it is.
-#: src/helloshard/ui.py:442
+#: src/helloshard/ui.py:443
 msgid "HelloShard {version} arrives with your next software updates"
 msgstr ""
 
-#: src/helloshard/ui.py:443
+#: src/helloshard/ui.py:444
 msgid "What’s New"
 msgstr ""
 
 #. Keep each {placeholder} exactly as it is.
-#: src/helloshard/ui.py:446
+#: src/helloshard/ui.py:447
 msgid "HelloShard {version} is available"
 msgstr ""
 
-#: src/helloshard/ui.py:447
+#: src/helloshard/ui.py:448
 msgid "Download"
 msgstr ""
 
-#: src/helloshard/ui.py:476
+#: src/helloshard/ui.py:477
 msgid "Could not check. HelloShard tries again when you turn the proxy on"
 msgstr ""
 
-#: src/helloshard/ui.py:497
+#: src/helloshard/ui.py:498
 msgid "HelloShard stopped unexpectedly"
 msgstr ""
 
-#: src/helloshard/ui.py:525
+#: src/helloshard/ui.py:526
 msgid "Address copied"
 msgstr ""
 
-#: src/helloshard/ui.py:533
+#: src/helloshard/ui.py:534
 msgid "Stop the proxy and quit?"
 msgstr ""
 
-#: src/helloshard/ui.py:534
+#: src/helloshard/ui.py:535
 msgid "HelloShard can also keep running without a window. Open it again to get back here."
 msgstr ""
 
-#: src/helloshard/ui.py:536
+#: src/helloshard/ui.py:537
 #: src/helloshard/ui_network.py:97
 msgid "_Cancel"
 msgstr ""
 
-#: src/helloshard/ui.py:537
+#: src/helloshard/ui.py:538
 msgid "_Keep Running"
 msgstr ""
 
-#: src/helloshard/ui.py:538
+#: src/helloshard/ui.py:539
 msgid "_Stop and Quit"
 msgstr ""
 
-#: src/helloshard/ui.py:622
+#: src/helloshard/ui.py:623
 msgid "An older HelloShard is still running. Close it, then open this one again."
 msgstr ""
 
 #. Keep each {placeholder} exactly as it is.
-#: src/helloshard/ui.py:625
+#: src/helloshard/ui.py:626
 msgid "HelloShard cannot use its data folder: {error}"
 msgstr ""
 
-#: src/helloshard/ui.py:709
+#: src/helloshard/ui.py:710
 msgid "Close"
 msgstr ""
 
-#: src/helloshard/ui.py:713
+#: src/helloshard/ui.py:714
 msgid "HelloShard Can’t Open"
 msgstr ""
 
-#: src/helloshard/ui.py:753
+#: src/helloshard/ui.py:754
 msgid "Splits the start of each secure connection so it gets past filters that read website names. Not a VPN: it does not hide your IP address.\n\nBuilt on Reuzola’s SNIper."
 msgstr ""
 
-#: src/helloshard/ui.py:758
+#: src/helloshard/ui.py:759
 msgid "translator-credits"
 msgstr ""
 
@@ -690,65 +690,65 @@ msgstr ""
 msgid "Clear Log"
 msgstr ""
 
-#: src/helloshard/ui_activity.py:168
+#: src/helloshard/ui_activity.py:171
 #: src/helloshard/ui_apps.py:110
 msgid "No Matches"
 msgstr ""
 
-#: src/helloshard/ui_activity.py:168
+#: src/helloshard/ui_activity.py:171
 msgid "No Activity Yet"
 msgstr ""
 
-#: src/helloshard/ui_activity.py:170
+#: src/helloshard/ui_activity.py:173
 msgid "Try a different search or filter"
 msgstr ""
 
-#: src/helloshard/ui_activity.py:171
+#: src/helloshard/ui_activity.py:174
 msgid "Connections appear here while the proxy is on"
 msgstr ""
 
-#: src/helloshard/ui_activity.py:186
+#: src/helloshard/ui_activity.py:189
 msgid "More Options"
 msgstr ""
 
-#: src/helloshard/ui_activity.py:197
+#: src/helloshard/ui_activity.py:200
 msgid "Warning"
 msgstr ""
 
-#: src/helloshard/ui_activity.py:197
+#: src/helloshard/ui_activity.py:200
 msgid "Error"
 msgstr ""
 
 #. Keep each {placeholder} exactly as it is.
-#: src/helloshard/ui_activity.py:208
+#: src/helloshard/ui_activity.py:211
 msgid "More options for {site}"
 msgstr ""
 
 #. Keep each {placeholder} exactly as it is.
-#: src/helloshard/ui_activity.py:211
+#: src/helloshard/ui_activity.py:214
 msgid "Test {site}"
 msgstr ""
 
 #. Keep each {placeholder} exactly as it is.
-#: src/helloshard/ui_activity.py:214
+#: src/helloshard/ui_activity.py:217
 msgid "Skip HelloShard for {site}"
 msgstr ""
 
-#: src/helloshard/ui_activity.py:226
+#: src/helloshard/ui_activity.py:229
 msgid "Log copied"
 msgstr ""
 
-#: src/helloshard/ui_activity.py:237
+#: src/helloshard/ui_activity.py:240
 msgid "Log cleared"
 msgstr ""
 
-#: src/helloshard/ui_activity.py:237
+#: src/helloshard/ui_activity.py:240
 #: src/helloshard/ui_settings.py:318
 #: src/helloshard/ui_skiplist.py:87
 msgid "Undo"
 msgstr ""
 
-#: src/helloshard/ui_activity.py:263
+#: src/helloshard/ui_activity.py:267
 msgid "Diagnostics copied"
 msgstr ""
 

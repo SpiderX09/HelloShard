@@ -137,7 +137,7 @@ def steps():
     w._drain_log()
     assert w.problems_seen[problems.TIMEOUT] == 1
     report = w._diagnostic_report()
-    assert "connection timeout ×1 (last under a minute ago)" in report and "In any wording" not in report
+    assert "connection timeout ×1 (1 site; last under a minute ago)" in report and "In any wording" not in report
     assert "Secure DNS lookups: " in report and "Resources: " in report
     assert "Resources at most: " in report
 
@@ -300,7 +300,8 @@ def steps():
         w.proxy.log_q.put(events.failed("hidden.test", 443, ConnectionRefusedError("refused")))
         w._drain_log()
     assert w.problems_seen[problems.REFUSED] == 2
-    assert "hidden.test" not in w._diagnostic_report()
+    report = w._diagnostic_report()
+    assert "hidden.test" not in report and "connection refused ×2 (1 site; last " in report
 
     w.set_frag.set_value(5)
     report = w._diagnostic_report()
