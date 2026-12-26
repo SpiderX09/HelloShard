@@ -1,8 +1,10 @@
 """Verified DNS-over-HTTPS with fragmented TLS and short-lived HTTP/1.1 reuse."""
 from __future__ import annotations
 
+import contextlib
 import http.client
 import io
+import ipaddress
 import socket
 import ssl
 import threading
@@ -35,6 +37,57 @@ _MAX_BODY = 65535  # maximum DNS message length
 # The address that last worked, per resolver, so one that is down is not tried
 # first every time.
 _good_address = {}
+
+
+# Where a named resolver last proved who it is, and until when to go there
+# without asking the network's DNS first. Unlike the above it outlives a network
+# change: the DNS of a new network can take seconds to answer.
+_verified = {}
+_VERIFIED_FOR = 3600.0
+
+
+def _connect_again(host, port, remaining):
+    """A connection to the address that last proved to be this resolver, or
+    None. Its certificate is checked as always."""
+    with _lock:
+        generation = _generation
+        entry, until = _verified.get((host, port), (None, 0.0))
+    if entry is None or time.monotonic() >= until:
+        return None
+    family, kind, proto, address = entry
+    sock = None
+    try:
+        sock = socket.socket(family, kind, proto)
+        sock.settimeout(remaining() / 2)        # the rest is for looking it up
+        sock.connect(address)
+        return sock
+    except OSError as exc:
+        if sock is not None:
+            sock.close()
+        if isinstance(exc, (TimeoutError, ConnectionError)):
+            _forget_address(host, port, generation)
+        return None
+
+
+def _forget_address(host, port, generation):
+    """Look the resolver up again next time. A failure from before a network
+    change says nothing about its address."""
+    with _lock:
+        if generation == _generation:
+            _verified.pop((host, port), None)
+
+
+def _remember_address(host, port, sock):
+    with contextlib.suppress(OSError), _lock:
+        _verified[(host, port)] = ((sock.family, sock.type, sock.proto, sock.getpeername()),
+                                   time.monotonic() + _VERIFIED_FOR)
+
+
+def _is_address(host):
+    with contextlib.suppress(ValueError):
+        ipaddress.ip_address(host)
+        return True
+    return False
 
 
 def _connect(host, port, remaining):
@@ -86,14 +139,21 @@ class _Connection:
                                          server_hostname=hostname)
         self.timer = None
         self.greeting = True      # until the handshake is done
-        self.sock = _connect(host, port, self.remaining)
+        named = not _is_address(host)
+        generation = _generation
+        again = _connect_again(host, port, self.remaining) if named else None
+        self.sock = again or _connect(host, port, self.remaining)
         try:
             self.sock.setsockopt(socket.IPPROTO_TCP, socket.TCP_NODELAY, 1)
             self.exchange(self.tls.do_handshake)
             self.greeting = False
         except BaseException:
             self.sock.close()
+            if again:
+                _forget_address(host, port, generation)
             raise
+        if named and not again:
+            _remember_address(host, port, self.sock)
 
     def remaining(self):
         left = self.deadline - time.monotonic()

@@ -95,6 +95,67 @@ def test_a_lookup_outlasts_a_burst_of_network_signals(monkeypatch, signals):
     assert dns.resolve_doh("switch.test", True, queue.Queue()) == "192.0.2.1"
 
 
+def _stuck_at_first(monkeypatch):
+    """Lookups on the first network get no answer until the test is over."""
+    release, asked = threading.Event(), threading.Event()
+    first = dns._network
+
+    def answer(*args, **kwargs):
+        if dns._lookup_network.get() == first:
+            asked.set()
+            release.wait(10)
+            return dns._DNS_TRANSPORT_FAIL, None
+        return dns._DNS_OK, (("192.0.2.1",), 600)
+
+    monkeypatch.setattr(dns, "_doh_lookup", answer)
+    return release, asked
+
+
+def test_a_stuck_lookup_does_not_hold_up_the_new_network(monkeypatch):
+    release, asked = _stuck_at_first(monkeypatch)
+
+    def resolve():
+        return dns.resolve_doh("stuck.test", True, queue.Queue())
+
+    with ThreadPoolExecutor(3) as pool:
+        waiting = [pool.submit(resolve) for _ in range(3)]
+        try:
+            assert asked.wait(2)
+            dns.clear_caches()
+            assert [w.result(timeout=2) for w in waiting] == ["192.0.2.1"] * 3
+        finally:
+            release.set()
+
+
+def test_a_network_that_took_long_to_answer_still_gets_its_turn(monkeypatch):
+    """The desktop's last signal can come after more than a lookup's time."""
+    monkeypatch.setattr(dns, "RESOLVE_BUDGET", 0.3)
+    asked = queue.Queue()
+    release = threading.Event()
+    ready = threading.Event()
+
+    def answer(*args, **kwargs):
+        if ready.is_set():
+            return dns._DNS_OK, (("192.0.2.1",), 600)
+        asked.put(1)
+        release.wait(10)
+        return dns._DNS_TRANSPORT_FAIL, None
+
+    monkeypatch.setattr(dns, "_doh_lookup", answer)
+    with ThreadPoolExecutor(1) as pool:
+        waiting = pool.submit(dns.resolve_doh, "slow.test", True, queue.Queue())
+        try:
+            asked.get(timeout=2)
+            dns.clear_caches()
+            asked.get(timeout=2)
+            time.sleep(0.4)
+            ready.set()
+            dns.clear_caches()
+            assert waiting.result(timeout=2) == "192.0.2.1"
+        finally:
+            release.set()
+
+
 def test_network_flapping_has_bounded_retries(monkeypatch):
     attempts = []
     monkeypatch.setattr(dns, "RESOLVE_BUDGET", 0.5)

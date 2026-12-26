@@ -6,6 +6,16 @@ for its history. The Linux application has been rebranded from SNIper to
 HelloShard; saved preferences and proxy recovery files retain their old paths
 to keep existing installations working.
 
+## 2.28.2 — 2026-12-26
+
+### Fixed
+
+- **Pages opened during a network switch** could still fail in 2.28.1 when a
+  lookup was stuck on the old network, or the new network's own DNS took seconds
+  to answer. Stuck lookups are now dropped at once, and a custom secure DNS
+  service is reached at the address that last worked. Its certificate is checked
+  as before.
+
 ## 2.28.1 — 2026-12-26
 
 ### Fixed
