@@ -16,7 +16,7 @@ from concurrent.futures import Future
 from contextvars import ContextVar
 from urllib.parse import urlsplit
 
-from helloshard import __version__, networks
+from helloshard import __version__, networks, problems
 from helloshard.doh import close_idle, get as _fragmented_https_get
 from helloshard.i18n import _
 from helloshard.config import (
@@ -116,6 +116,7 @@ def _neg_cache_put(hostname, reason, ttl):
 # Built-in DoH servers that failed lately: until when they are tried last,
 # how long the next such spell lasts, and whether a lookup is trying it now.
 _doh_retry_at: "dict[str, tuple[float, float, bool]]" = {}
+_doh_failed_at: "dict[str, float]" = {}     # when each of those last failed
 
 
 def clear_caches(*, resume_only=False):
@@ -132,6 +133,7 @@ def clear_caches(*, resume_only=False):
         _dns_cache.clear()
         _dns_neg_cache.clear()
         _doh_retry_at.clear()
+        _doh_failed_at.clear()
         _doh_failures = 0
 
 
@@ -141,7 +143,9 @@ def _doh_mark(server, ok):
             return
         if ok:
             _doh_retry_at.pop(server, None)
+            _doh_failed_at.pop(server, None)
             return
+        _doh_failed_at[server] = time.monotonic()
         _until, spell, trying = _doh_retry_at.get(server, (0.0, DOH_RETRY_AFTER, True))
         if trying:              # lookups that fail together count once
             _doh_retry_at[server] = (time.monotonic() + spell,
@@ -164,10 +168,17 @@ def _doh_demoted(server):
 
 # Secure lookups that failed in a row, for the interface to warn about.
 _doh_failures = 0
+_doh_counts = [0, 0]        # failed and answered since launch, for diagnostics
 
 
 def secure_dns_failures():
     return _doh_failures
+
+
+def secure_dns_counts():
+    """(answered, failed) secure lookups since launch."""
+    with _dns_lock:
+        return _doh_counts[True], _doh_counts[False]
 
 
 def _note_doh(ok):
@@ -176,12 +187,13 @@ def _note_doh(ok):
         if _outdated():
             return
         _doh_failures = 0 if ok else _doh_failures + 1
+        _doh_counts[ok] += 1
 
 
 def _secure_dns_error(hostname):
-    return socket.gaierror(
+    return problems.mark(socket.gaierror(
         getattr(socket, "EAI_AGAIN", -3),
-        f"secure DNS unavailable for {hostname}; no other DNS was used")
+        f"secure DNS unavailable for {hostname}; no other DNS was used"), problems.SECURE_DNS)
 
 
 # ── Local names ───────────────────────────────────────────────────────────────
@@ -224,8 +236,9 @@ def _check_name(hostname):
     name = hostname.removesuffix(".")
     if (not name.isascii() or len(name) > 253
             or any(not 1 <= len(label) <= 63 for label in name.split("."))):
-        raise socket.gaierror(getattr(socket, "EAI_NONAME", -2),
-                              f"{hostname} is not a valid site name")
+        raise problems.mark(socket.gaierror(
+            getattr(socket, "EAI_NONAME", -2),
+            f"{hostname} is not a valid site name"), problems.SITE_MISSING)
 
 
 def _is_local_name(hostname):
@@ -239,18 +252,22 @@ def _system_lookup(hostname):
         for fam, _t, _p, _c, sa in info:
             if fam == family:
                 return sa[0]
-    raise socket.gaierror(f"no usable address for {hostname}")
+    raise problems.mark(socket.gaierror(f"no usable address for {hostname}"),
+                        problems.NO_ADDRESS)
 
 
 def _negative_error(hostname, reason):
     """gaierror for a cached negative ('nxdomain' / 'noaddr' / 'servfail')."""
     if reason == "servfail":
         msg = f"the DNS records of {hostname} cannot be read (SERVFAIL)"
+        problem = problems.DNS_BROKEN
     elif reason == "nxdomain":
         msg = f"{hostname} does not exist (NXDOMAIN)"
+        problem = problems.SITE_MISSING
     else:
         msg = f"{hostname} has no usable address (no A or AAAA record)"
-    return socket.gaierror(getattr(socket, "EAI_NONAME", -2), msg)
+        problem = problems.NO_ADDRESS
+    return problems.mark(socket.gaierror(getattr(socket, "EAI_NONAME", -2), msg), problem)
 
 
 class BlockedByDNS(socket.gaierror):
@@ -267,6 +284,7 @@ def _refuse_blocked(hostname, ip):
 
 class PrivateAddress(socket.gaierror):
     """A public name led to this computer or a device on its network."""
+    problem = problems.PRIVATE
 
 
 # This computer. Linux takes the unspecified addresses for itself as well.
@@ -334,10 +352,10 @@ def _no_route_error(hostname, ip):
     It never feeds back into a resolution-trust decision and never triggers an
     unverified re-query."""
     family = "IPv6" if ":" in ip else "IPv4"
-    return socket.gaierror(
+    return problems.mark(socket.gaierror(
         getattr(socket, "EAI_NONAME", -2),
         f"{hostname} resolved only to {family} {ip}, which has no usable "
-        f"route on this host")
+        f"route on this host"), problems.NO_ROUTE)
 
 
 # ── Address-family routing probe ──────────────────────────────────────────────
@@ -794,8 +812,11 @@ def _doh_lookup(hostname, qtype_name, qtype_num, log_q, deadline=None,
             servers.append((srv, server_host, port, server_host, host_header,
                             parsed.path or "/dns-query"))
         # Stable sort: servers that failed recently go last, so one blocked
-        # resolver does not slow down every lookup.
-        servers.sort(key=lambda entry: _doh_demoted(entry[0]))
+        # resolver does not slow down every lookup. Among those, the one left
+        # alone the longest goes first: a lookup has time for only a few, and
+        # after an outage, when all have failed, each must get its turn.
+        servers.sort(key=lambda entry: (_doh_failed_at.get(entry[0], 0.0)
+                                        if _doh_demoted(entry[0]) else -1.0))
 
     for srv, server_host, port, tls_hostname, host_header, path in servers:
         # Endpoint paths and queries identify profiles. Keep them in the
@@ -880,10 +901,12 @@ def _doh_lookup(hostname, qtype_name, qtype_num, log_q, deadline=None,
         return _DNS_TRANSPORT_FAIL, None
     if last_err is not None:
         if cert_failures:
-            log_q.put(("WARNING",
-                       f"TLS certificate verification failed for {cert_failures} "
-                       f"DoH server(s) ({hostname}) — the resolver's certificate "
-                       f"changed or the connection is being intercepted (TLS-MITM)"))
+            log_q.put(problems.Event(
+                "WARNING",
+                f"TLS certificate verification failed for {cert_failures} "
+                f"DoH server(s) ({hostname}) — the resolver's certificate "
+                f"changed or the connection is being intercepted (TLS-MITM)",
+                problems.DNS_CERTIFICATE))
         else:
             log_q.put(("DEBUG",
                        f"All DoH servers exhausted for {hostname} "
@@ -990,7 +1013,8 @@ def _shared(key, lookup):
             _check_resume()
             if network == _network:
                 return result
-    raise socket.gaierror(socket.EAI_AGAIN, "Network changed during DNS lookup")
+    raise problems.mark(socket.gaierror(socket.EAI_AGAIN, "Network changed during DNS lookup"),
+                        problems.NETWORK_CHANGED)
 
 
 def _resolve_name(hostname, use_doh, log_q, custom_doh_url=None,
@@ -1058,9 +1082,9 @@ def _resolve_name(hostname, use_doh, log_q, custom_doh_url=None,
             if aaaa_outcome == _DNS_NODATA:
                 _neg_cache_put(cache_key, "noaddr", min(a_data, aaaa_data))
                 raise _negative_error(hostname, "noaddr")
-        raise socket.gaierror(
+        raise problems.mark(socket.gaierror(
             getattr(socket, "EAI_AGAIN", -3),
-            "custom DoH endpoint failed; no other DNS resolver was used")
+            "custom DoH endpoint failed; no other DNS resolver was used"), problems.SECURE_DNS)
 
     deadline = time.monotonic() + RESOLVE_BUDGET
     # The A-side DoH pass gets at most half the budget, so a silently
@@ -1098,9 +1122,9 @@ def _resolve_name(hostname, use_doh, log_q, custom_doh_url=None,
         # unless the user chose to allow it.
         raise _secure_dns_error(hostname)
     else:
-        log_q.put(("WARNING",
-                   f"All DoH servers failed ({hostname}): no A record  "
-                   f"-> trying public UDP DNS"))
+        log_q.put(problems.Event("WARNING",
+                                 f"All DoH servers failed ({hostname}): no A record  "
+                                 f"-> trying public UDP DNS", problems.SECURE_DNS))
 
         # 2) Plain UDP DNS A to public resolvers.
         udp_a = _resolve_via_public_udp(hostname, log_q, qtype=_DNS_TYPE_A,
@@ -1161,8 +1185,8 @@ def _resolve_name(hostname, use_doh, log_q, custom_doh_url=None,
         log_q.put(("INFO", f"Resolved {hostname} via public TCP DNS (IPv6) -> {ip}"))
         return ip
 
-    log_q.put(("WARNING",
-               f"Public DNS unavailable for {hostname}  -> system DNS"))
+    log_q.put(problems.Event("WARNING", f"Public DNS unavailable for {hostname}  -> system DNS",
+                             problems.PUBLIC_DNS))
 
     # 5) Last resort — system resolver. getaddrinfo also sees AAAA, so
     #    AAAA-only hosts still resolve here. getaddrinfo cannot be
@@ -1195,7 +1219,8 @@ def connection_targets(host, secure, log_q, url, fallback, private_ok=False):
         ips = tuple(dict.fromkeys(sa[0] for family, _, _, _, sa in info
                                   if family in (socket.AF_INET, socket.AF_INET6)))
         if not ips:
-            raise socket.gaierror(f"no usable address for {host}")
+            raise problems.mark(socket.gaierror(f"no usable address for {host}"),
+                                problems.NO_ADDRESS)
         _refuse_blocked(host, ips[0])
         if not (private_ok or listed or _is_local_name(host)):
             ips = _public_only(host, ips, secure=False)

@@ -6,7 +6,7 @@ import time
 
 import pytest
 
-from helloshard import apps, diagnostics, dns, finder, i18n, linuxproxy, proxy, skiplist
+from helloshard import apps, dns, finder, i18n, linuxproxy, proxy, skiplist
 from helloshard.logformat import friendly_format
 from test_apps import FakeInfo
 from test_regressions import _client, _fake_gsettings, _read_until_closed, _serve
@@ -40,7 +40,6 @@ def test_ordinary_names_pass():
 def test_an_impossible_name_reads_well():
     message = "Could not connect to a..b:443 -> [Errno -2] a..b is not a valid site name"
     assert friendly_format("ERROR", message) == ("WARNING", "a..b — not a valid site name")
-    assert diagnostics.classify(message) == "site does not exist"
 
 
 # ── Names in other alphabets ─────────────────────────────────────────────────

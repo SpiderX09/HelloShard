@@ -21,7 +21,7 @@ from helloshard.config import (
     REPLY_LIMIT, REQUEST_HEADER_TIMEOUT, RETRY_LIMIT, STALL_WAIT, UNACKED_TIMEOUT,
     _HOP_BY_HOP,
 )
-from helloshard import dns
+from helloshard import dns, problems
 from helloshard.records import Records
 from helloshard.shaping import (
     AUTO, METHODS, PIECES, USES_PIECE_SIZE, before_hello, is_client_hello, send_hello,
@@ -190,7 +190,8 @@ def _log_failure(log_q, host, port, error):
     # A name the DNS service blocks, such as an ad server, is no problem.
     level = ("INFO" if isinstance(error, dns.BlockedByDNS) else
              "WARNING" if isinstance(error, dns.PrivateAddress) else "ERROR")
-    log_q.put((level, f"Could not connect to {host}:{port} -> {error}"))
+    log_q.put(problems.Event(level, f"Could not connect to {host}:{port} -> {error}",
+                             problems.of(error)))
 
 
 def _refuses(data):
@@ -460,8 +461,9 @@ def _automatic(client, remote, host, port, frag, log_q, early, connect, track, m
 
     def moving_on(tried, why):
         if tried + 1 == index < len(tries):
-            log_q.put(("WARNING", f"{host}: {_method_name(*tries[tried])} {why}, "
-                                  f"trying {_method_name(*tries[index])}"))
+            log_q.put(problems.Event(
+                "WARNING", f"{host}: {_method_name(*tries[tried])} {why}, "
+                           f"trying {_method_name(*tries[index])}", problems.RETRY))
 
     while (now := time.monotonic()) < deadline and (waiting or index < len(tries)):
         if index < len(tries) and now >= next_at:
@@ -509,12 +511,14 @@ def _automatic(client, remote, host, port, frag, log_q, early, connect, track, m
                     if remaining is None:
                         return
                     if remaining:
-                        log_q.put(("WARNING",
-                                   f"{host}: {name} got a reply, but no secure "
-                                   "connection. Another method comes first next time"))
+                        log_q.put(problems.Event(
+                            "WARNING", f"{host}: {name} got a reply, but no secure "
+                                       "connection. Another method comes first next time",
+                            problems.HANDSHAKE))
                     else:
-                        log_q.put(("WARNING", f"{host}: no method leads to a secure "
-                                              "connection"))
+                        log_q.put(problems.Event(
+                            "WARNING", f"{host}: no method leads to a secure connection",
+                            problems.HANDSHAKE))
 
                 records.feed(reply)
                 client.sendall(reply)
@@ -525,7 +529,7 @@ def _automatic(client, remote, host, port, frag, log_q, early, connect, track, m
             moving_on(tried, "failed")
             if tried + 1 == index:
                 next_at = 0.0               # nothing to wait for
-    log_q.put(("ERROR", f"No method gets through to {host}"))
+    log_q.put(problems.Event("ERROR", f"No method gets through to {host}", problems.NO_METHOD))
     if refusal:
         # Whatever the site said, such as a TLS alert, is the client's to see.
         sock, reply = refusal
@@ -567,8 +571,9 @@ def handle_connect(client, host, port, use_doh, frag, log_q, doh_url=None, fallb
         records = Records()
 
         def cut_off():
-            log_q.put(("WARNING", f"{host}: the connection stopped partway, "
-                                  f"after {records.received // 1024} KB"))
+            log_q.put(problems.Event(
+                "WARNING", f"{host}: the connection stopped partway, "
+                           f"after {records.received // 1024} KB", problems.CUT_OFF))
 
         if shape == AUTO and not plain:
             opened = [remote]
@@ -740,7 +745,8 @@ def handle_http(client, method, url, headers, use_doh, log_q, doh_url=None, fall
                 version="HTTP/1.1", track=None, skip=None, network_dns=None):
     target = _http_target(url)
     if target is None:
-        log_q.put(("ERROR", "Bad port in URL: invalid request target"))
+        log_q.put(problems.Event("ERROR", "Bad port in URL: invalid request target",
+                                 problems.BAD_REQUEST))
         try: client.sendall(b"HTTP/1.1 400 Bad Request\r\nContent-Length: 0\r\nConnection: close\r\n\r\n")
         except OSError: pass
         return
@@ -806,7 +812,8 @@ def _is_own_port(host, port, listen_port):
 
 
 def _refuse_loop(client, log_q):
-    log_q.put(("WARNING", "Refused a request to HelloShard's own port (loop)."))
+    log_q.put(problems.Event("WARNING", "Refused a request to HelloShard's own port (loop).",
+                             problems.LOOP))
     try: client.sendall(_LOOP_DETECTED)
     except OSError: pass
 

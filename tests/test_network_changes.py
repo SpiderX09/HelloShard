@@ -3,6 +3,7 @@ from concurrent.futures import ThreadPoolExecutor
 import queue
 import socket
 import threading
+import time
 
 import pytest
 
@@ -156,3 +157,46 @@ def test_lookup_spanning_sleep_is_retried(monkeypatch, failed):
     monkeypatch.setattr(dns, "_doh_lookup", answer)
     assert dns.resolve_doh("wake.test", True, queue.Queue()) == "192.0.2.2"
     assert dns.secure_dns_failures() == 0
+
+
+@pytest.mark.parametrize("minutes", [1, 20, 60])
+def test_the_one_working_server_is_found_soon_after_an_outage(monkeypatch, minutes):
+    """The network blocks every server but one, and then the internet is away
+    for a while. A lookup has time for only a few servers."""
+    class Clock:
+        now = 1000.0
+
+        def __getattr__(self, name):
+            return getattr(time, name)
+
+        def monotonic(self):
+            return self.now
+
+    clock, online = Clock(), [True]
+
+    def get(host, path, timeout, **kwargs):
+        if not online[0] or host != "185.222.222.222":
+            clock.now += timeout
+            raise TimeoutError
+        return 200, b"x" * 12
+
+    monkeypatch.setattr(dns, "time", clock)
+    monkeypatch.setattr(dns, "_fragmented_https_get", get)
+    monkeypatch.setattr(dns, "_parse_dns_response",
+                        lambda *args: (dns._DNS_OK, (("192.0.2.1",), 30)))
+
+    def lookup():
+        return dns._doh_lookup("site.test", "A", 1, queue.Queue(),
+                               deadline=clock.now + dns.RESOLVE_BUDGET)[0]
+
+    while lookup() != dns._DNS_OK:
+        pass
+    online[0] = False
+    end = clock.now + minutes * 60
+    while clock.now < end:
+        assert lookup() == dns._DNS_TRANSPORT_FAIL
+        clock.now += 5
+    online[0] = True
+    assert dns._DNS_OK in [lookup() for _ in range(3)]
+    before = clock.now                      # and it stays first from then on
+    assert lookup() == dns._DNS_OK and clock.now == before

@@ -12,6 +12,7 @@ import helloshard
 import helloshard.autostart as autostart
 import helloshard.diagnostics as diagnostics
 import helloshard.dns as dns
+import helloshard.problems as kinds
 import helloshard.updates as updates
 from helloshard.logformat import friendly_format
 from helloshard.settings import default_settings
@@ -153,9 +154,8 @@ def test_turn_on_at_login(tmp_path, monkeypatch):
 def test_diagnostics_never_name_a_site():
     secret = "private-site.example"
     problems = {}
-    for text in (f"Could not reach {secret}", f"{secret} — host does not exist",
-                 f"{secret} — secure DNS unavailable", f"something about {secret}"):
-        kind = diagnostics.classify(text)
+    for error in (OSError(f"No reachable address for {secret}"), secret):
+        kind = kinds.of(error) if isinstance(error, OSError) else error
         problems[kind] = problems.get(kind, 0) + 1
     report = diagnostics.report(default_settings(), True, True, 12, problems, "GTK 4")
     assert secret not in report
@@ -177,14 +177,3 @@ def test_report_rejects_unknown_problem_labels():
     assert "private.test" not in report and "other ×3" in report
     assert "3 active" in report and "Pending restart: yes" in report
     assert "GNOME HTTP/HTTPS proxy: changed" in report
-
-
-def test_connection_diagnosis_distinguishes_dns_and_transport_errors():
-    for reason, kind in [
-        ("name has no usable address", "site has no address"),
-        ("name resolved only to IPv6 ::1, which has no usable route on this host", "no route"),
-        ("Connection refused", "connection refused"),
-        ("Connection to example.test timed out", "connection timeout"),
-        ("secure DNS unavailable", "secure DNS unavailable"),
-    ]:
-        assert diagnostics.classify(f"Could not connect to example.test:443 -> {reason}") == kind

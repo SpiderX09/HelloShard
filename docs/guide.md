@@ -140,7 +140,7 @@ With secure DNS on, HelloShard tries its built-in DNS-over-HTTPS servers in turn
 
 HelloShard caches DNS answers and shares simultaneous lookups for the same name. When several new names need resolving, it can reuse up to four encrypted connections to the same resolver and profile, each for up to 45 seconds from connection setup. This saves repeated handshakes. The resolver can associate queries sent over one connection. Turning the proxy off closes the idle connections.
 
-A built-in server that does not answer is tried last for two minutes, then by one lookup at a time, with longer breaks of up to 16 minutes while it stays unreachable. If two servers report that a site’s own DNS records are broken, HelloShard stops there: ordinary DNS is not asked, even as a backup, because a forged answer looks the same.
+A built-in server that does not answer is tried last for two minutes, then by one lookup at a time, with longer breaks of up to 16 minutes while it stays unreachable. If all of them have failed, as after an outage, the one left alone the longest goes first, so each gets a turn within a few lookups. If two servers report that a site’s own DNS records are broken, HelloShard stops there: ordinary DNS is not asked, even as a backup, because a forged answer looks the same.
 
 Some DNS services block a name, such as an ad server, by answering `0.0.0.0`. HelloShard does not connect there, because that address leads to your own computer. Activity shows the name as blocked by your DNS service.
 
@@ -206,7 +206,7 @@ sudo apt -o Acquire::https::Proxy=http://127.0.0.1:8881 install --only-upgrade h
 
 **A hotel or café sign-in page does not open.** Choose **Sign In to Wi-Fi…** in the main menu. See [Signing in to a Wi-Fi network](#signing-in-to-a-wi-fi-network).
 
-**Reporting a problem.** Choose **Settings → Troubleshooting → Copy diagnostics**. While connected, the report describes the running configuration, flags changes waiting for a restart, and checks whether both GNOME HTTP and HTTPS settings point to HelloShard. It includes connection totals and counts of problems seen since launch. It omits site names, proxy addresses and resolver URLs. Activity lines can contain private information. Review them before sharing.
+**Reporting a problem.** Choose **Settings → Troubleshooting → Copy diagnostics**. While connected, the report describes the running configuration, flags changes waiting for a restart, and checks whether both GNOME HTTP and HTTPS settings point to HelloShard. It includes connection totals and counts of problems seen since launch. For problems after sleep or a network change, it also shows how long the proxy has been running, how many secure DNS lookups were answered or failed, whether your router can be identified, how often the network changed or the computer woke up, and how many connections that ended. The memory, threads and open files HelloShard uses are there to spot growth over days of use. It omits site names, proxy addresses, resolver URLs and anything that identifies your network. Activity lines can contain private information. Review them before sharing.
 
 **"Port is already in use."** Choose another port in Settings, such as 8882.
 
@@ -272,6 +272,7 @@ Its settings are in `~/.var/app/io.github.SpiderX09.HelloShard/config/sniper/`, 
 | `src/helloshard/app.py` | Startup and command-line options |
 | `src/helloshard/server.py` | The listening server and session lifecycle |
 | `src/helloshard/activity.py` | Bounded Activity buffer shared by proxy workers and the window |
+| `src/helloshard/problems.py` | The kinds of problem that diagnostics count, apart from their wording |
 | `src/helloshard/proxy.py` | One connection: parsing, splitting, relaying |
 | `src/helloshard/shaping.py` | The ways to split a ClientHello |
 | `src/helloshard/finder.py` | Find what works: testing each method against a site |
@@ -311,12 +312,14 @@ perform DNS lookups or change the computer’s network or power state.
 ## Testing network changes
 
 Run `python3 tests/transitions.py` from the source directory on Linux with
-iproute2, PyGObject and unprivileged network namespaces available. The test
+iproute2, PyGObject, unprivileged network namespaces and the `sch_netem` kernel
+module available. The test
 creates a private network, takes IPv4 offline and back online, then switches
 to IPv6. It checks that the desktop network monitor reports the changes and
 that only sockets with a lost address close. It also checks that the permission
 for a Wi-Fi sign-in does not move to another network, and that public names
-cannot lead to nearby devices. It leaves the host’s routes,
+cannot lead to nearby devices, and that a download survives a link that
+drops everything for a few seconds. It leaves the host’s routes,
 Wi-Fi and power state alone. The automated wake tests simulate elapsed sleep.
 
 ## Translations
@@ -342,7 +345,7 @@ When you change interface text in the code, run `python3 packaging/translations.
 ## Making a release
 
 1. Set the new version in `src/helloshard/__init__.py`, `packaging/debian/control`, the README's install steps, `CHANGELOG.md` and the releases in `packaging/io.github.SpiderX09.HelloShard.metainfo.xml`.
-2. Once the change is on `main` and its tests pass, push a tag: `git tag v2.25.1 && git push origin v2.25.1`.
+2. Once the change is on `main` and its tests pass, push a tag: `git tag v2.26.0 && git push origin v2.26.0`.
 
 GitHub then tests it, builds the package and the Flatpak, publishes the release and updates the apt repository. The repository lives in a release named `apt`, a prerelease that is never marked latest, because networks that block GitHub Pages usually still allow GitHub release downloads. A copy also goes to GitHub Pages for 2.2.0, which pointed there. The repository is signed with the key in the `APT_SIGNING_KEY` secret. Its public half is `packaging/apt/helloshard-archive-keyring.asc`, which the package installs, and the release fails if the two do not match.
 

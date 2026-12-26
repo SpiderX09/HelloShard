@@ -13,7 +13,7 @@ from pathlib import Path
 
 import pytest
 
-from helloshard import config, diagnostics, dns, proxy, server, shaping
+from helloshard import config, dns, proxy, server, shaping
 from helloshard.logformat import friendly_format
 
 SITE = "www.a-blocked-site.test"
@@ -213,7 +213,6 @@ def test_broken_site_dns_is_explained():
                "of broken.test cannot be read (SERVFAIL)")
     assert friendly_format("ERROR", message) == (
         "WARNING", "broken.test — the site’s DNS records are broken")
-    assert diagnostics.classify(message) == "site DNS broken"
 
 
 # ── Connections through a network that is gone ───────────────────────────────
