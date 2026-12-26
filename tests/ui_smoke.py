@@ -132,6 +132,7 @@ def steps():
             w.proxy.log_q.put(warning)
         w._drain_log()
     assert w.log.get_item(0).count == 1200
+    assert f"Activity rows: {w.log.get_n_items()} / 2,000" in w._diagnostic_report()
     assert sum(w.problems_seen.values()) == previous + 1200
     w.proxy.log_q.put(events.failed("wording.test", 443, TimeoutError("In any wording")))
     w._drain_log()
@@ -150,9 +151,31 @@ def steps():
     omitted = _("Too much activity to show. Older events left out: {count}").format(count=3)
     assert any(row.text == omitted for row in w.log)
 
+    # Copy diagnostics counts the stored rows even if the filter hides them.
+    w.search.set_text("absent-private-filter.test")
+    w.problems.set_active(True)
+    assert w.log_view.get_n_items() == 0
+    reports = []
+    w.get_clipboard = lambda: type("Clipboard", (), {"set": lambda _self, text: reports.append(text)})()
+    w._copy_diagnostics()
+    del w.get_clipboard
+    assert "Activity rows: 2,000 / 2,000" in reports[0]
+    assert "Activity capacity reached: Yes" in reports[0]
+    assert ".test" not in reports[0] and omitted not in reports[0]
+    w.search.set_text("")
+    w.problems.set_active(False)
+
     # The list follows the language. A copied log is English for bug reports.
+    cleared = []
+    w.toasts.add_toast = cleared.append
     w.clear_log.emit("clicked")
+    del w.toasts.add_toast
     assert w.log.get_n_items() == 0
+    empty = w._diagnostic_report()
+    assert "Activity rows: 0 / 2,000" in empty and "Activity capacity reached: No" in empty
+    cleared[0].emit("button-clicked")
+    assert "Activity capacity reached: Yes" in w._diagnostic_report()
+    w.log.remove_all()
     assert not w.copy_log.get_sensitive() and not w.clear_log.get_sensitive()
     w.proxy.log_q.put(events.make("retry", host="words.test",
                                   method=shaping.name(shaping.SPLIT_NAME, 2),

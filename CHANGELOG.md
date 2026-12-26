@@ -11,6 +11,8 @@ to keep existing installations working.
 - **Activity uses less memory when the log fills up.** HelloShard builds a
   connection's menu the first time you open it. The log still keeps up to
   2,000 rows, and the same actions are available from the keyboard.
+- **Copy diagnostics** shows the number of Activity rows stored and whether
+  the log is full, without including any of the messages.
 
 ## 2.29.2 — 2026-12-26
 

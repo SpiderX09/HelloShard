@@ -12,6 +12,8 @@ from collections import Counter
 from pathlib import Path
 
 from helloshard import __version__, in_flatpak, problems as kinds, shaping
+from helloshard.activity import LOG_MAX_ENTRIES
+
 
 def _distribution():
     # Inside the Flatpak, /etc/os-release describes the runtime, not the system.
@@ -180,11 +182,12 @@ class Sites:
 
 def report(settings, custom_resolver, running, total, problems, toolkit, remembered=0,
            *, matches=None, pending=False, active=0, signing_in=False, health=None,
-           usage=None, ages=None, sites=None):
+           usage=None, ages=None, sites=None, activity_rows=0):
     """`problems` maps each kind in problems.py to its count. `remembered` is how many sites
     Automatic keeps a method for: the count only, never the sites. `health` is
     what ProxyServer.health() gives, `usage` a Usage. `ages` maps kinds of problem
-    to the seconds since each last happened, and `sites` to their Sites."""
+    to the seconds since each last happened, and `sites` to their Sites.
+    `activity_rows` counts retained rows before any search or filter."""
     def onoff(value):
         return "on" if value else "off"
 
@@ -216,6 +219,8 @@ def report(settings, custom_resolver, running, total, problems, toolkit, remembe
         f"GNOME HTTP/HTTPS proxy: {route if running else 'not checked'}",
         f"Pending restart: {'yes' if pending else 'no'}",
         f"Method: {shaping.METHODS[method][0]}, piece size {settings['fragment']}",
+        f"Activity rows: {activity_rows:,d} / {LOG_MAX_ENTRIES:,d}",
+        f"Activity capacity reached: {'Yes' if activity_rows >= LOG_MAX_ENTRIES else 'No'}",
         f"Remembered sites: {remembered}",
         f"Default port: {'yes' if settings['port'] == 8881 else 'no'}",
         f"Secure DNS: {onoff(not settings['no_doh'])}"

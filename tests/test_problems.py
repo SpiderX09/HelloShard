@@ -210,6 +210,17 @@ def test_running_time_tells_awake_from_asleep(place, monkeypatch):
     assert "Running for: 23 min awake\n" in _report(app)
 
 
+@pytest.mark.parametrize("rows, shown, full", [
+    (0, "0", "No"), (1, "1", "No"), (1847, "1,847", "No"),
+    (1999, "1,999", "No"), (2000, "2,000", "Yes"),
+])
+def test_diagnostics_show_current_activity_capacity(rows, shown, full):
+    report = diagnostics.report(default_settings(), False, False, 12345, {}, "GTK 4",
+                                activity_rows=rows)
+    assert f"Activity rows: {shown} / 2,000" in report.splitlines()
+    assert f"Activity capacity reached: {full}" in report.splitlines()
+
+
 def test_problems_say_when_they_last_happened():
     report = diagnostics.report(
         default_settings(), True, True, 1,

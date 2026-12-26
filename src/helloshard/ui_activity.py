@@ -278,7 +278,7 @@ class ActivityPage:
             len(learned.shared()), matches=matches, pending=session != current,
             active=active, signing_in=self._signing_in, health=self.proxy.health(),
             usage=self.usage, ages={kind: now - at for kind, at in self.problems_at.items()},
-            sites=self.problem_sites)
+            sites=self.problem_sites, activity_rows=self.log.get_n_items())
 
     def _copy_diagnostics(self, *_args):
         self._drain_log()

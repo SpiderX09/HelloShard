@@ -21,6 +21,8 @@ Open **Keyboard Shortcuts** in the main menu to see the keys available in the ap
 
 Activity keeps the most recent 2,000 rows in memory. Consecutive identical messages share a row with a repeat count. While the window catches up, another 2,000 groups of messages can wait. If that buffer fills, Activity reports how many older events were omitted. Diagnostics count omitted events separately because the individual details are gone. Connections continue normally.
 
+**Copy diagnostics** reports how many Activity rows are currently stored and whether the log is full. Searches and filters do not affect the count. Clearing the log resets it, and Undo counts restored rows again. The report omits the contents of the rows.
+
 **Copy Log** copies the rows you see, in English whatever language HelloShard uses, so a bug report reads the same for everyone. Search or press **Show Only Problems** first to copy only those rows. **Clear Log** can be undone for a few seconds.
 
 ## Settings
