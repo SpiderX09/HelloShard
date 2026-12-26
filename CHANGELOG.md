@@ -6,6 +6,27 @@ for its history. The Linux application has been rebranded from SNIper to
 HelloShard; saved preferences and proxy recovery files retain their old paths
 to keep existing installations working.
 
+## 2.27.0 — 2026-12-26
+
+Mostly work inside HelloShard, to make later changes safer. It looks and works
+as before.
+
+### Fixed
+
+- **Menus in detailed Activity.** HelloShard worked out the site from the text of
+  a line. With **Detailed activity** on, an internal message could offer a menu
+  for a word that is not a site, while failed and plain HTTP connections had no
+  menu.
+- **Clearer Activity lines.** With ordinary DNS, a site that does not exist is
+  now reported as such, and less common HTTP requests look like any other
+  connection.
+
+### Changed
+
+- Every message in Activity now comes from one table instead of being recognised
+  by its English text. This prepares for translating Activity.
+- The code of the window is split into smaller files.
+
 ## 2.26.0 — 2026-12-26
 
 ### Fixed
