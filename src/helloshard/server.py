@@ -21,7 +21,7 @@ from helloshard.linuxproxy import (
     UnrecordableProxyValue, proxy_enable, proxy_restore, proxy_update_skip,
     recover_orphaned_proxy,
 )
-from helloshard import learned, networks, problems, signin, skiplist
+from helloshard import events, learned, networks, signin, skiplist
 
 _TRANSIENT_ERRNO = frozenset(
     getattr(errno, name) for name in (
@@ -45,10 +45,6 @@ _SLOT_WAIT = 1.0
 _LIMIT_WARNING_INTERVAL = 30.0
 # At the cap, a connection silent for this many seconds gives up its place.
 _IDLE_ENOUGH = 60.0
-
-_PROXY_LABEL = "GNOME desktop proxy"
-_MSG_STOPPED = f"Proxy stopped. {_PROXY_LABEL} restored."
-_MSG_KEPT = "Proxy server stopped; your manual proxy change was left in place."
 
 
 def _err_code(exc):
@@ -204,20 +200,13 @@ class ProxyServer:
             result = recover_orphaned_proxy()
         except Exception as exc:
             result = None
-            self.log_q.put(problems.Event(
-                "WARNING", f"Could not check for leftover proxy settings: {exc}",
-                problems.RECOVERY))
+            self.log_q.put(events.make("recovery_failed", error=exc))
         if result == "restored":
-            self.log_q.put(("INFO",
-                f"Recovered a proxy left by a previous unclean exit — {_PROXY_LABEL} restored."))
+            self.log_q.put(events.make("recovered"))
         elif result == "kept":
-            self.log_q.put(("INFO",
-                "A previous unclean exit was detected, but the proxy had since "
-                "been changed manually — your change was left in place."))
+            self.log_q.put(events.make("recovery_kept"))
         elif result == "already":
-            self.log_q.put(("INFO",
-                "A previous unclean exit was detected; your proxy settings "
-                "were already back to normal."))
+            self.log_q.put(events.make("recovery_done"))
 
     def start(self, port, frag, use_doh, doh_url=None, fallback=False,
               method=0):
@@ -265,21 +254,16 @@ class ProxyServer:
             except BaseException:
                 self._abort_start(sock)
                 raise
-            self.log_q.put(("INFO",
-                f"Proxy started on 127.0.0.1:{port}  |  fragment={frag}B  "
-                f"|  DoH={'on' if use_doh else 'off'}"))
+            self.log_q.put(events.make("started", port=port, fragment=frag,
+                                       doh="on" if use_doh else "off",
+                                       dns="secure DNS" if use_doh else "system DNS"))
             self.started_at = time.monotonic()
             if method:
-                self.log_q.put(("INFO", f"Method: {describe(method, frag)}"))
+                self.log_q.put(events.make("method", method=describe(method, frag)))
             if old_a:
-                self.log_q.put(problems.Event(
-                    "WARNING",
-                    "An automatic proxy configuration was active; it has been "
-                    "temporarily disabled and will be restored on stop.",
-                    problems.PROXY_REPLACED))
+                self.log_q.put(events.make("proxy_replaced"))
             if doh_url:
-                self.log_q.put(("INFO",
-                    "Custom secure DNS endpoint selected; no DNS fallback."))
+                self.log_q.put(events.make("custom_dns"))
 
     def _abort_start(self, sock):
         """Undo a start() that failed after binding (called with _lock held):
@@ -326,9 +310,7 @@ class ProxyServer:
                 # The newest list, even if this call was overtaken by another.
                 return proxy_update_skip(self.skip)
             except (OSError, RuntimeError, subprocess.SubprocessError) as exc:
-                self.log_q.put(problems.Event(
-                    "WARNING", f"Could not update the sites that skip HelloShard: {exc}",
-                    problems.SKIP_LIST))
+                self.log_q.put(events.make("skip_list_failed", error=exc))
                 return False
 
     def _count_network(self, resumed):
@@ -376,8 +358,7 @@ class ProxyServer:
         ended = self._conns.close_stranded()
         if ended:
             self._ended_by_network += ended
-            self.log_q.put(("INFO", "The network changed; ended connections "
-                                    f"from the previous one: {ended}"))
+            self.log_q.put(events.make("network_changed", count=ended))
 
     @property
     def signing_in(self):
@@ -429,8 +410,7 @@ class ProxyServer:
             self._sign_in_link = networks.link()
             self._sign_in = signin.SignIn(lambda: secure_dns_works(doh_url),
                                           self._sign_in_over, expected)
-            self.log_q.put(("INFO", "Signing in to this network: using its own DNS "
-                                    "until secure DNS works"))
+            self.log_q.put(events.make("sign_in"))
             self._sign_in.start()
 
     def end_sign_in(self, outcome=signin.ENDED):
@@ -449,10 +429,9 @@ class ProxyServer:
         learned.shared().forget_failures()
         if outcome == signin.STOPPED:
             return
-        reason = {signin.ONLINE: "You are online",
-                  signin.TIMED_OUT: "The sign-in took too long"}.get(outcome)
-        self.log_q.put(("INFO", f"{reason}. Secure DNS is back on." if reason
-                        else "Secure DNS is back on."))
+        self.log_q.put(events.make({signin.ONLINE: "sign_in_online",
+                                    signin.TIMED_OUT: "sign_in_too_long"}.get(
+                                        outcome, "sign_in_over")))
 
     def skips(self, host):
         return skiplist.matches(host, self.skip)
@@ -486,9 +465,9 @@ class ProxyServer:
         with self._sys_lock:
             result = proxy_restore()
         if result == "kept":
-            self.log_q.put(("INFO", _MSG_KEPT))
+            self.log_q.put(events.make("kept"))
         elif thread is not None or result == "restored":
-            self.log_q.put(("INFO", _MSG_STOPPED))
+            self.log_q.put(events.make("stopped"))
 
     # ── Accept loop ──────────────────────────────────────────────────────────
     def _run(self, frag, use_doh, doh_url=None, fallback=False, method=0):
@@ -543,9 +522,7 @@ class ProxyServer:
                     if (last_limit_warning is None
                             or now - last_limit_warning >= _LIMIT_WARNING_INTERVAL):
                         last_limit_warning = now
-                        self.log_q.put(problems.Event(
-                            "WARNING", f"Connection limit ({MAX_CONNECTIONS}) reached — "
-                            "new connections wait for a free slot", problems.LIMIT))
+                        self.log_q.put(events.make("limit", limit=MAX_CONNECTIONS))
                     if not conn_slots.acquire(timeout=_SLOT_WAIT):
                         continue  # re-check the stop event, then wait again
                 try:
@@ -599,8 +576,7 @@ class ProxyServer:
             with self._lock:
                 if sock is None or self._sock is not sock:
                     return
-                self.log_q.put(problems.Event(
-                    "ERROR", "Accept error — proxy stopped unexpectedly.", problems.STOPPED))
+                self.log_q.put(events.make("crashed"))
                 self.log_q.put(("DEBUG", f"accept loop ended by {exc!r}"))
                 try: sock.close()
                 except Exception: pass
@@ -614,10 +590,9 @@ class ProxyServer:
                     except Exception:
                         result = None
                 if result == "restored":
-                    self.log_q.put(("INFO",
-                        f"{_PROXY_LABEL} restored after the unexpected stop."))
+                    self.log_q.put(events.make("restored_after_crash"))
                 elif result == "kept":
-                    self.log_q.put(("INFO", _MSG_KEPT))
+                    self.log_q.put(events.make("kept"))
                 self.end_sign_in(signin.STOPPED)
                 self._unexpected_stop.set()
         except Exception:

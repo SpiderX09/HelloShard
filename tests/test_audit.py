@@ -14,7 +14,7 @@ from pathlib import Path
 import pytest
 
 from helloshard import config, dns, proxy, server, shaping
-from helloshard.logformat import friendly_format
+from helloshard import events as activity
 
 SITE = "www.a-blocked-site.test"
 SRC = str(Path(__file__).resolve().parents[1] / "src")
@@ -203,15 +203,14 @@ def test_a_name_blocked_by_dns_never_reaches_this_computer(resolvers, monkeypatc
         with pytest.raises(TimeoutError):
             local.accept()
     events = [log.get() for _ in range(log.qsize())]
-    level, message = next(e for e in events if e[1].startswith("Could not connect"))
-    assert friendly_format(level, message) == ("INFO", "ads.test — blocked by your DNS service")
+    failure = next(e for e in events if e[1].startswith("Could not connect"))
+    assert activity.shown(failure) == ("INFO", "ads.test — blocked by your DNS service")
     assert not any(e[0] in ("WARNING", "ERROR") for e in events)
 
 
 def test_broken_site_dns_is_explained():
-    message = ("Could not connect to broken.test:443 -> [Errno -2] the DNS records "
-               "of broken.test cannot be read (SERVFAIL)")
-    assert friendly_format("ERROR", message) == (
+    failure = activity.failed("broken.test", 443, dns._negative_error("broken.test", "servfail"))
+    assert activity.shown(failure) == (
         "WARNING", "broken.test — the site’s DNS records are broken")
 
 

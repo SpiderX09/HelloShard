@@ -14,7 +14,7 @@ import helloshard.dns as dns
 import helloshard.linuxproxy as linuxproxy
 import helloshard.proxy as proxy
 import helloshard.server as server_module
-from helloshard.logformat import friendly_format
+from helloshard import events
 
 
 def _serve(handler):
@@ -468,7 +468,6 @@ def test_login_recovery_leaves_a_running_app_alone(monkeypatch):
 
 
 def test_ipv6_hosts_get_friendly_log_lines():
-    assert friendly_format("INFO", "CONNECT  2001:db8::1:443") == ("CONN", "→  2001:db8::1")
-    assert friendly_format("INFO", "[frag 2B]  2001:db8::1:443") is None
-    assert friendly_format("ERROR", "Could not connect to 2001:db8::1:443 -> timed out") == (
+    assert events.shown(events.connect("2001:db8::1", 443)) == ("CONN", "→  [2001:db8::1]")
+    assert events.shown(events.failed("2001:db8::1", 443, TimeoutError("timed out"))) == (
         "ERROR", "Could not reach 2001:db8::1")

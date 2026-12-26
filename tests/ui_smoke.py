@@ -36,13 +36,16 @@ with open(os.path.join(_APPS, "smoke-chat.desktop"), "w") as _entry:
     _entry.write("[Desktop Entry]\nType=Application\nName=Smoke Chat\n"
                  f"Exec={_HOME}/smoke-chat %U\nIcon=dialog-information\n")
 
-from helloshard import dns, problems  # noqa: E402
+from helloshard import (  # noqa: E402
+    apps, autostart, dns, events, finder, i18n, learned, networks, problems, shaping, signin,
+    skiplist, updates)
+from helloshard.activity import LOG_MAX_ENTRIES  # noqa: E402
 import helloshard.server as server_module  # noqa: E402
 import helloshard.ui as ui  # noqa: E402
 from helloshard.i18n import _  # noqa: E402
-from gi.repository import GLib  # noqa: E402
+from gi.repository import Adw, Gio, GLib, Gtk  # noqa: E402
 
-ui.updates.newer_version = lambda proxy=None: "9.9.9"
+updates.newer_version = lambda proxy=None: "9.9.9"
 app = ui.HelloShardApp()
 failed = True
 
@@ -109,9 +112,9 @@ def steps():
     dialogs().close()
     yield from until(lambda: dialogs() is None)
     for widget in (w.power, w.search, w.problems):
-        assert ui.Gtk.test_accessible_has_property(widget, ui.Gtk.AccessibleProperty.LABEL)
+        assert Gtk.test_accessible_has_property(widget, Gtk.AccessibleProperty.LABEL)
     assert w.power.get_tooltip_text() == _("Start Proxy")
-    assert w.status_title.get_accessible_role() == ui.Gtk.AccessibleRole.STATUS
+    assert w.status_title.get_accessible_role() == Gtk.AccessibleRole.STATUS
     w.lookup_action("find").activate(None)
     yield from until(lambda: w.stack.get_visible_child_name() == "activity")
     focus = w.get_focus()
@@ -128,30 +131,30 @@ def steps():
         w._drain_log()
     assert w.log.get_item(0).count == 1200
     assert sum(w.problems_seen.values()) == previous + 1200
-    w.proxy.log_q.put(problems.Event("ERROR", "In any wording", problems.TIMEOUT))
+    w.proxy.log_q.put(events.failed("wording.test", 443, TimeoutError("In any wording")))
     w._drain_log()
     assert w.problems_seen[problems.TIMEOUT] == 1
     report = w._diagnostic_report()
     assert "connection timeout ×1" in report and "In any wording" not in report
     assert "Secure DNS lookups: " in report and "Resources: " in report
 
-    for index in range(ui.LOG_MAX_ENTRIES + 3):
-        w.proxy.log_q.put(("INFO", f"CONNECT  example{index}.test:443"))
+    for index in range(LOG_MAX_ENTRIES + 3):
+        w.proxy.log_q.put(events.connect(f"example{index}.test", 443))
     while not w.proxy.log_q.empty():
         w._drain_log()
-    assert w.log.get_n_items() == ui.LOG_MAX_ENTRIES
+    assert w.log.get_n_items() == LOG_MAX_ENTRIES
     assert w.problems_seen["activity events omitted"] == 3
     assert any("Omitted 3 older events" in row.text for row in w.log)
     w.log.remove_all()
 
     # A row with a menu is taller than its text; the icon and time stay level.
-    w.proxy.log_q.put(("INFO", "CONNECT  level.test:443"))
+    w.proxy.log_q.put(events.connect("level.test", 443))
     w._drain_log()
     site = w.log.get_item(0).text.removeprefix("→").strip()
     w.stack.set_visible_child_name("activity")
-    yield from until(lambda: (label := find_widget(w.log_pages, ui.Gtk.Label, site))
+    yield from until(lambda: (label := find_widget(w.log_pages, Gtk.Label, site))
                      and label.get_height() > 0)
-    row = find_widget(w.log_pages, ui.Gtk.Label, site).get_parent()
+    row = find_widget(w.log_pages, Gtk.Label, site).get_parent()
     assert row.more.get_visible()
     middles = []
     for part in (row.icon, row.text, row.time):
@@ -177,14 +180,14 @@ def steps():
 
     assert w.power.get_tooltip_text() == _("Stop Proxy")
     w._compact_stats(True)
-    assert w.stats.get_child().get_orientation() == ui.Gtk.Orientation.VERTICAL
-    assert w.stat_total.get_parent().get_orientation() == ui.Gtk.Orientation.HORIZONTAL
+    assert w.stats.get_child().get_orientation() == Gtk.Orientation.VERTICAL
+    assert w.stat_total.get_parent().get_orientation() == Gtk.Orientation.HORIZONTAL
     w._compact_stats(False)
-    assert w.stats.get_child().get_orientation() == ui.Gtk.Orientation.HORIZONTAL
+    assert w.stats.get_child().get_orientation() == Gtk.Orientation.HORIZONTAL
 
     # Network changes and resume must refresh DNS without cycling the proxy.
     session = w.proxy.started_at
-    monitor = ui.Gio.NetworkMonitor.get_default()
+    monitor = Gio.NetworkMonitor.get_default()
     for available in (False, True):
         dns._cache_put("switch.test", "192.0.2.1", 600)
         dns._neg_cache_put("absent.test", "nxdomain", 600)
@@ -192,13 +195,13 @@ def steps():
         assert dns._cache_get("switch.test") is None
         assert dns._neg_cache_get("absent.test") is None
     dns._note_doh(False)
-    offset = ui.networks.suspended_seconds
+    offset = networks.suspended_seconds
     try:
-        ui.networks.suspended_seconds = lambda: offset() + 60
+        networks.suspended_seconds = lambda: offset() + 60
         w._tick()
         assert dns.secure_dns_failures() == 0
     finally:
-        ui.networks.suspended_seconds = offset
+        networks.suspended_seconds = offset
         w._sleep_offset = offset()
         dns.clear_caches()
     assert w.proxy.started_at == session and mode() == "'manual'"
@@ -211,7 +214,7 @@ def steps():
     app.send_notification = lambda name, note: notes.append(name)
     app.withdraw_notification = lambda name: notes.append(f"-{name}")
     online = threading.Event()
-    ui.signin.CHECK_EVERY, real_check = 0.1, ui.signin.CHECK_EVERY
+    signin.CHECK_EVERY, real_check = 0.1, signin.CHECK_EVERY
     server_module.secure_dns_works = lambda url=None: online.is_set()
     w._sign_in_reported = lambda: True
     yield from until(lambda: banner(w) == _("This network wants you to sign in"))
@@ -236,14 +239,14 @@ def steps():
     yield from until(lambda: w._signing_in)
     # Resume with the same portal still advertised. Require fresh consent
     # without restarting the proxy or silently reopening the browser.
-    clock = ui.signin._boottime
+    clock = signin._boottime
     try:
-        ui.signin._boottime = lambda: clock() + 30
+        signin._boottime = lambda: clock() + 30
         yield from until(lambda: banner(w) == _("This network wants you to sign in"))
         assert not w.proxy.signing_in and w.row_dns.get_subtitle() == _("Secure")
         assert opened == [True] and w.proxy.started_at == session
     finally:
-        ui.signin._boottime = clock
+        signin._boottime = clock
     w.proxy.begin_sign_in(expected=True)
     yield from until(lambda: w._signing_in)
     online.set()                        # secure DNS answers: signed in
@@ -254,7 +257,7 @@ def steps():
     yield from until(lambda: not w._needs_sign_in)
     assert w.row_dns.get_subtitle() == _("Secure")
     assert w.proxy.started_at == session and mode() == "'manual'"
-    ui.signin.CHECK_EVERY = real_check
+    signin.CHECK_EVERY = real_check
     app.send_notification, app.withdraw_notification = send, withdraw
     del w._sign_in_reported, w._open_sign_in_page, w.is_active
 
@@ -270,9 +273,7 @@ def steps():
     yield from until(lambda: not w._proxy_taken_over())
     for verbose in (True, False):
         w.settings["verbose"] = verbose
-        w.proxy.log_q.put(problems.Event(
-            "ERROR", "Could not connect to hidden.test:443 -> Connection refused",
-            problems.REFUSED))
+        w.proxy.log_q.put(events.failed("hidden.test", 443, ConnectionRefusedError("refused")))
         w._drain_log()
     assert w.problems_seen[problems.REFUSED] == 2
     assert "hidden.test" not in w._diagnostic_report()
@@ -285,15 +286,15 @@ def steps():
     w._banner_action()
     yield from until(lambda: w.state == ui.ON and w.running_with.fragment == 5)
 
-    w.set_method.set_selected(ui.shaping.RECORDS)
+    w.set_method.set_selected(shaping.RECORDS)
     assert not w.set_frag.get_visible()
     yield from until(lambda: banner(w) == _("Restart the proxy to use your new settings"))
     w._banner_action()
     yield from until(lambda: w.state == ui.ON
-                     and w.running_with.method == ui.shaping.RECORDS)
+                     and w.running_with.method == shaping.RECORDS)
     assert _("Record split") in w.row_frag.get_subtitle()
     assert w.set_method.get_subtitle() == _("Record split")
-    assert w.method_note.get_label() == ui.shaping.explanation(ui.shaping.RECORDS)
+    assert w.method_note.get_label() == shaping.explanation(shaping.RECORDS)
 
     # Exercise the real verdict and dialog with controlled replies.
     tested_dns = []
@@ -302,21 +303,21 @@ def steps():
         def find(name, secure, *args, report, **kwargs):
             tested_dns.append((secure, *args))
             attempts = []
-            for method, frag in ui.finder.candidates(secure):
+            for method, frag in finder.candidates(secure):
                 ok = method in working
-                row = ui.finder.Attempt(method, frag, ok, 0.2,
+                row = finder.Attempt(method, frag, ok, 0.2,
                                         "" if ok else "reset", 302 if ok else 0)
                 report(row)
                 attempts.append(row)
             return attempts
-        ui.finder.find = find
+        finder.find = find
 
     w.lookup_action("find-what-works").activate(None)
     yield from until(lambda: dialogs() is not None)
     dialog = dialogs()
     yield 300
-    entry = find_widget(dialog, ui.Adw.EntryRow)
-    use = find_widget(dialog, ui.Gtk.Button, _("Use This Method"))
+    entry = find_widget(dialog, Adw.EntryRow)
+    use = find_widget(dialog, Gtk.Button, _("Use This Method"))
     check = _("Open the page in your browser to check access.")
     method_title = _("The site’s home address replied with “{method}”")
 
@@ -329,98 +330,98 @@ def steps():
         assert entry.get_text() == "blocked.example"
         result = w.get_focus()
         assert result and result.has_css_class("test-result")
-        assert ui.Gtk.test_accessible_has_property(result, ui.Gtk.AccessibleProperty.LABEL)
-        assert find_widget(result, ui.Gtk.Label, title)
-        assert find_widget(result, ui.Gtk.Label, detail)
+        assert Gtk.test_accessible_has_property(result, Gtk.AccessibleProperty.LABEL)
+        assert find_widget(result, Gtk.Label, title)
+        assert find_widget(result, Gtk.Label, detail)
         assert use.is_ancestor(result) and use.get_visible() == offer
 
-    yield from verify_result((ui.finder.DIRECT, ui.finder.ORDINARY),
+    yield from verify_result((finder.DIRECT, finder.ORDINARY),
                              _("The site’s home address replied without HelloShard"),
                              _("This checks the home address only. Other pages, sign-in and media can behave differently."))
-    yield from verify_result((ui.finder.DIRECT,),
+    yield from verify_result((finder.DIRECT,),
                              _("The site’s home address replied without splitting"),
                              _("The test with your DNS settings got a reply. The test without HelloShard failed. Open the page in your browser to check access."))
-    yield from verify_result((ui.finder.ORDINARY,),
+    yield from verify_result((finder.ORDINARY,),
                              _("The site’s home address replied only without HelloShard"),
                              _("Check your resolver settings and try again."))
     # Pending settings must not describe the active session or change its DNS test.
-    w.set_method.set_selected(ui.shaping.SPLIT_NAME)
+    w.set_method.set_selected(shaping.SPLIT_NAME)
     w.set_url.set_text("https://pending.test/profile")
-    assert w.running_with.method == ui.shaping.RECORDS
+    assert w.running_with.method == shaping.RECORDS
     # Name split ranks first, but Record split is already in use and replied too.
-    yield from verify_result((ui.shaping.SPLIT_NAME, ui.shaping.RECORDS),
+    yield from verify_result((shaping.SPLIT_NAME, shaping.RECORDS),
                              method_title.format(method=_("Record split")),
                              _("This is your current method.") + " " + check)
-    yield from verify_result((ui.shaping.SPLIT_NAME,),
+    yield from verify_result((shaping.SPLIT_NAME,),
                              method_title.format(method=_("Name split")), check, offer=True)
     assert tested_dns[-1] == (True, "", False)
     w.set_url.set_text("")
-    w.set_method.set_selected(ui.shaping.AUTO)
-    yield from verify_result((ui.shaping.RECORDS_PIECES,),
-                             method_title.format(method=ui.shaping.describe(ui.shaping.RECORDS_PIECES, 2)),
+    w.set_method.set_selected(shaping.AUTO)
+    yield from verify_result((shaping.RECORDS_PIECES,),
+                             method_title.format(method=shaping.describe(shaping.RECORDS_PIECES, 2)),
                              check, offer=True)
-    assert ui.learned.shared().get("blocked.example") is None
-    w.set_method.set_selected(ui.shaping.SPLIT_NAME)
-    yield from verify_result((ui.shaping.SPLIT_NAME,),
+    assert learned.shared().get("blocked.example") is None
+    w.set_method.set_selected(shaping.SPLIT_NAME)
+    yield from verify_result((shaping.SPLIT_NAME,),
                              method_title.format(method=_("Name split")), check, offer=True)
     # A result offered on a previous link must not change the new session.
     monitor.emit("network-changed", True)
     use.emit("clicked")
-    assert find_widget(dialog, ui.Gtk.Label, _("Connection changed"))
-    assert not use.get_visible() and w.running_with.method == ui.shaping.RECORDS
-    yield from verify_result((ui.shaping.SPLIT_NAME,),
+    assert find_widget(dialog, Gtk.Label, _("Connection changed"))
+    assert not use.get_visible() and w.running_with.method == shaping.RECORDS
+    yield from verify_result((shaping.SPLIT_NAME,),
                              method_title.format(method=_("Name split")), check, offer=True)
     use.emit("clicked")
     yield from until(lambda: w.state == ui.ON
-                     and w.running_with.method == ui.shaping.SPLIT_NAME)
+                     and w.running_with.method == shaping.SPLIT_NAME)
     assert not w.set_learned.get_visible()
 
     # Automatic: Find What Works fills its memory, and Settings can empty it.
-    w.set_method.set_selected(ui.shaping.AUTO)
+    w.set_method.set_selected(shaping.AUTO)
     assert w.set_frag.get_visible() and w.set_learned.get_visible()
     assert not w.forget.get_sensitive()
     w._banner_action()
     yield from until(lambda: w.state == ui.ON
-                     and w.running_with.method == ui.shaping.AUTO)
+                     and w.running_with.method == shaping.AUTO)
     assert w.row_frag.get_subtitle() == _("Automatic")
     w.lookup_action("find-what-works").activate(None)
     yield from until(lambda: dialogs() is not None)
     dialog = dialogs()
     yield 300
-    entry = find_widget(dialog, ui.Adw.EntryRow)
-    use = find_widget(dialog, ui.Gtk.Button, _("Use This Method"))
-    yield from verify_result((ui.shaping.RECORDS,),
+    entry = find_widget(dialog, Adw.EntryRow)
+    use = find_widget(dialog, Gtk.Button, _("Use This Method"))
+    yield from verify_result((shaping.RECORDS,),
                              method_title.format(method=_("Record split")),
                              _("Automatic now uses this method for {site}.").format(
                                  site="blocked.example") + " " + check)
-    assert ui.learned.shared().get("blocked.example") == (ui.shaping.RECORDS, 0)
+    assert learned.shared().get("blocked.example") == (shaping.RECORDS, 0)
     # A pending verdict must not teach Automatic after a network change.
-    replies(ui.shaping.PIECES)
+    replies(shaping.PIECES)
     entry.set_text("transition.test")
     entry.emit("entry-activated")
     monitor.emit("network-changed", True)
     yield from until(lambda: entry.get_sensitive())
-    assert find_widget(dialog, ui.Gtk.Label, _("Connection changed"))
-    assert not use.get_visible() and ui.learned.shared().get("transition.test") is None
+    assert find_widget(dialog, Gtk.Label, _("Connection changed"))
+    assert not use.get_visible() and learned.shared().get("transition.test") is None
     # Keep both direct HTTP statuses visible. A refusal must not teach Automatic.
     def mixed(name, *args, report, **kwargs):
         rows = []
-        for m, f in ui.finder.candidates(True):
-            denied = m == ui.finder.ORDINARY
-            row = ui.finder.Attempt(m, f, not denied, 0.2, "http" if denied else "",
+        for m, f in finder.candidates(True):
+            denied = m == finder.ORDINARY
+            row = finder.Attempt(m, f, not denied, 0.2, "http" if denied else "",
                                     403 if denied else 200, "http")
             report(row)
             rows.append(row)
         return rows
 
-    ui.finder.find = mixed
+    finder.find = mixed
     entry.set_text("comparison.test")
     entry.emit("entry-activated")
     yield from until(lambda: entry.get_sensitive())
     mixed_title = _("Without HelloShard: HTTP {outside} · With your DNS settings: HTTP {direct}").format(
         outside=403, direct=200)
-    assert find_widget(dialog, ui.Gtk.Label, mixed_title)
-    assert not use.get_visible() and ui.learned.shared().get("comparison.test") is None
+    assert find_widget(dialog, Gtk.Label, mixed_title)
+    assert not use.get_visible() and learned.shared().get("comparison.test") is None
 
     for phase, heading, subtitle in (
         ("tls", _("The secure handshake timed out"), _("Timed out during TLS")),
@@ -428,37 +429,37 @@ def steps():
          _("Timed out waiting for HTTP")),
     ):
         def stalled(name, *args, report, stage=phase, **kwargs):
-            rows = [ui.finder.Attempt(m, f, False, 8, ui.finder.TIMEOUT, stage=stage)
-                    for m, f in ui.finder.candidates(True)]
+            rows = [finder.Attempt(m, f, False, 8, finder.TIMEOUT, stage=stage)
+                    for m, f in finder.candidates(True)]
             for row in rows:
                 report(row)
             return rows
 
-        ui.finder.find = stalled
+        finder.find = stalled
         entry.set_text("slow.test")
         entry.emit("entry-activated")
         yield from until(lambda: entry.get_sensitive())
-        assert find_widget(dialog, ui.Gtk.Label, heading)
-        assert find_widget(dialog, ui.Gtk.Label, subtitle)
+        assert find_widget(dialog, Gtk.Label, heading)
+        assert find_widget(dialog, Gtk.Label, subtitle)
         assert not use.get_visible()
 
     def unavailable(*args, **kwargs):
         raise dns._secure_dns_error("dns.test")
 
     # A page that stops arriving is not a success, even though the site replied.
-    ui.finder.find = lambda name, *a, report=None, **k: [
+    finder.find = lambda name, *a, report=None, **k: [
         (report(r), r)[1] for r in (
-            ui.finder.Attempt(m, f, False, 5, ui.finder.CUT_OFF, 200, "page", 16384)
-            for m, f in ui.finder.candidates(True))]
+            finder.Attempt(m, f, False, 5, finder.CUT_OFF, 200, "page", 16384)
+            for m, f in finder.candidates(True))]
     entry.emit("entry-activated")
     yield from until(lambda: entry.get_sensitive())
-    assert find_widget(dialog, ui.Gtk.Label, _("The connection was cut off partway"))
-    assert find_widget(dialog, ui.Gtk.Label, _("Cut off after {size} KB").format(size=16))
-    ui.finder.find = unavailable
+    assert find_widget(dialog, Gtk.Label, _("The connection was cut off partway"))
+    assert find_widget(dialog, Gtk.Label, _("Cut off after {size} KB").format(size=16))
+    finder.find = unavailable
     entry.set_text("dns.test")
     entry.emit("entry-activated")
     yield from until(lambda: entry.get_sensitive())
-    assert find_widget(dialog, ui.Gtk.Label, _("Secure DNS lookup failed"))
+    assert find_widget(dialog, Gtk.Label, _("Secure DNS lookup failed"))
     assert not use.get_visible()
 
     # Never learn or suggest a method from a rate limit.
@@ -467,34 +468,34 @@ def steps():
 
     def limited(name, *_args, report=None, **_kwargs):
         tabbed.wait(10)
-        rows = [ui.finder.Attempt(m, f, False, 0.1, "http", 429)
-                for m, f in ui.finder.candidates(True)]
+        rows = [finder.Attempt(m, f, False, 0.1, "http", 429)
+                for m, f in finder.candidates(True)]
         for row in rows:
             report(row)
         return rows
 
-    ui.finder.find = limited
+    finder.find = limited
     entry.set_text("limited.test")
     entry.emit("entry-activated")
     assert w.get_focus().has_css_class("test-progress")
     yield from until(lambda: w.get_focus().get_mapped())
     assert w.get_focus().has_css_class("test-progress")
-    assert w.child_focus(ui.Gtk.DirectionType.TAB_FORWARD)
+    assert w.child_focus(Gtk.DirectionType.TAB_FORWARD)
     moved_to = w.get_focus()
     assert moved_to and moved_to.get_mapped() and moved_to.is_ancestor(dialog)
     assert not moved_to.has_css_class("test-progress")
     tabbed.set()
     title = _("Server replied with HTTP {status}").format(status=429)
-    yield from until(lambda: find_widget(dialog, ui.Gtk.Label, title) is not None)
-    assert not find_widget(dialog, ui.Gtk.Button, _("Use This Method")).get_visible()
-    assert ui.learned.shared().get("limited.test") is None
+    yield from until(lambda: find_widget(dialog, Gtk.Label, title) is not None)
+    assert not find_widget(dialog, Gtk.Button, _("Use This Method")).get_visible()
+    assert learned.shared().get("limited.test") is None
     assert w.get_focus() is moved_to
     dialog.close()
     yield from until(lambda: w.forget.get_sensitive())
     assert "1" in w.set_learned.get_subtitle()
     w.forget.emit("clicked")
     yield from until(lambda: not w.forget.get_sensitive())
-    assert len(ui.learned.shared()) == 0
+    assert len(learned.shared()) == 0
 
     w._dns_blocked = True
     w._refresh_banner()
@@ -506,19 +507,19 @@ def steps():
 
     def blocked(proxy=None):
         asked.append(proxy)
-        raise ui.updates.CheckFailed("URLError")
+        raise updates.CheckFailed("URLError")
 
-    working, ui.updates.newer_version = ui.updates.newer_version, blocked
+    working, updates.newer_version = updates.newer_version, blocked
     w._check_updates()
     failed = _("Could not check. HelloShard tries again when you turn the proxy on")
     yield from until(lambda: w.set_updates.get_subtitle() == failed)
     assert asked[-1] == (w.proxy.addr if w.state == ui.ON else None)
-    ui.updates.newer_version = working
+    updates.newer_version = working
     w._check_updates()
     # The banner may already show 9.9.9 from the check at start.
     yield from until(lambda: w.set_updates.get_subtitle() != failed and "9.9.9" in banner(w))
     assert banner(w) == (_("HelloShard {version} arrives with your next software updates")
-                         if ui.updates.comes_with_system_updates()
+                         if updates.comes_with_system_updates()
                          else _("HelloShard {version} is available")).format(version="9.9.9")
 
     # A direct check that fails after the proxy came on is repeated through it.
@@ -528,10 +529,10 @@ def steps():
         asked.append(proxy)
         if proxy is None:
             turned_on.wait(10)
-            raise ui.updates.CheckFailed("URLError")
+            raise updates.CheckFailed("URLError")
         return "9.9.9"
 
-    ui.updates.newer_version = blocked_directly
+    updates.newer_version = blocked_directly
     w.state = ui.OFF
     w._check_updates()
     w.state = ui.ON
@@ -540,19 +541,19 @@ def steps():
     yield 200
     assert asked[0] is None and asked[1] == w.proxy.addr
     assert w.set_updates.get_subtitle() != failed
-    w.state, ui.updates.newer_version = state, working
+    w.state, updates.newer_version = state, working
 
     w.set_login.set_active(True)
-    assert ui.autostart.is_enabled()
+    assert autostart.is_enabled()
     w.set_login.set_active(False)
-    assert not ui.autostart.is_enabled()
+    assert not autostart.is_enabled()
 
-    if ui.apps.available():
+    if apps.available():
         # Add the stand-in app through the chooser, open it through
         # HelloShard, switch on the Chromium option, and remove it.
         dialog = w.choose_app()
         yield 300
-        listbox = find_widget(dialog, ui.Gtk.ListBox)
+        listbox = find_widget(dialog, Gtk.ListBox)
         row = listbox.get_first_child()
         while row is not None and getattr(row, "app_info", None) is not None \
                 and row.app_info.get_id() != "smoke-chat.desktop":
@@ -560,7 +561,7 @@ def steps():
         assert row is not None and row.app_info.get_id() == "smoke-chat.desktop"
         listbox.emit("row-activated", row)
         yield from until(lambda: len(w.app_rows) == 1)
-        (launcher,) = ui.apps.added()
+        (launcher,) = apps.added()
         assert (launcher.opens, launcher.name, launcher.chromium) == (
             "smoke-chat.desktop", "Smoke Chat", False)
         w._open_added(launcher)
@@ -568,17 +569,17 @@ def steps():
         with open(_OPENED) as opened:
             given = opened.read()
         assert given == f"http://127.0.0.1:{w.running_with.port}|", given
-        find_widget(w.app_rows[0], ui.Adw.SwitchRow).set_active(True)
-        assert ui.apps.added()[0].chromium
+        find_widget(w.app_rows[0], Adw.SwitchRow).set_active(True)
+        assert apps.added()[0].chromium
         os.remove(_OPENED)
-        w._open_added(ui.apps.added()[0])
+        w._open_added(apps.added()[0])
         yield from until(lambda: os.path.exists(_OPENED) and os.path.getsize(_OPENED), 20)
         with open(_OPENED) as opened:
             given = opened.read()
         assert f"|--proxy-server=http://127.0.0.1:{w.running_with.port} " \
             "--proxy-bypass-list=localhost;127.0.0.0/8;::1;*.local;" in given, given
-        w._remove_app(ui.apps.added()[0])
-        assert ui.apps.added() == [] and w.app_rows == []
+        w._remove_app(apps.added()[0])
+        assert apps.added() == [] and w.app_rows == []
 
     # Sites that skip HelloShard go into GNOME's exceptions at once.
     def ignored():
@@ -590,34 +591,40 @@ def steps():
     assert w.skip_site("https://MyBank.example/login")
     yield from until(lambda: "'*.mybank.example'" in ignored())
     assert "'mybank.example'" in ignored() and w.skip_sites == ["mybank.example"]
-    assert ui.skiplist.load() == ["mybank.example"]
+    assert skiplist.load() == ["mybank.example"]
     w.set_skip_local.set_active(False)
     yield from until(lambda: "'192.168.0.0/16'" not in ignored())
     w.set_skip_local.set_active(True)
     yield from until(lambda: "'192.168.0.0/16'" in ignored())
     # From Activity: the site a line is about, and the menu's action.
-    assert w._site_in(ui.LogEntry("CONN", "→  news.example")) == "news.example"
-    assert w._site_in(ui.LogEntry("CONN", "→  news.example:8443")) == "news.example"
-    assert w._site_in(ui.LogEntry("WARNING", "news.example: Name split failed, "
-                                             "trying Record split")) == "news.example"
-    assert w._site_in(ui.LogEntry("OK", "Started — listening on port 1")) is None
-    assert w._site_in(ui.LogEntry("INFO", "Method: Name split")) is None
-    assert w._site_in(ui.LogEntry("CONN", "→  [2001:db8::5:6]")) == "2001:db8::5:6"
+    for event, site in (
+            (events.connect("news.example", 443), "news.example"),
+            (events.connect("news.example", 8443), "news.example"),
+            (events.connect("2001:db8::5:6", 443), "2001:db8::5:6"),
+            (events.make("retry_failed", host="news.example", method="Name split",
+                         next="Record split"), "news.example"),
+            (events.make("method", method="Name split"), None),
+            (("DEBUG", "accept: transient error 4, continuing"), None)):
+        for w.settings["verbose"] in (True, False):
+            if event[0] != "DEBUG" or w.settings["verbose"]:
+                w.proxy.log_q.put(event)
+                w._drain_log()
+                assert w.log.get_item(0).site == site, event
     # A list that cannot be saved is not reported as saved.
-    save, toast, said = ui.skiplist.save, w._toast, []
+    save, toast, said = skiplist.save, w._toast, []
 
     def full_disk(_sites):
         raise OSError(28, "No space left on device")
-    ui.skiplist.save, w._toast = full_disk, lambda text, seconds=4: said.append(text)
+    skiplist.save, w._toast = full_disk, lambda text, seconds=4: said.append(text)
     assert not w.skip_site("example.org") and len(said) == 1
     assert w.skip_sites == ["mybank.example"]
-    ui.skiplist.save, w._toast = save, toast
+    skiplist.save, w._toast = save, toast
     w.lookup_action("test-site").activate(GLib.Variant("s", "news.example"))
     yield from until(lambda: dialogs() is not None)
-    assert find_widget(dialogs(), ui.Adw.EntryRow).get_text() == "news.example"
+    assert find_widget(dialogs(), Adw.EntryRow).get_text() == "news.example"
     w.lookup_action("find-what-works").activate(None)       # no second one on top
     yield 100
-    assert find_widget(dialogs(), ui.Adw.EntryRow).get_text() == "news.example"
+    assert find_widget(dialogs(), Adw.EntryRow).get_text() == "news.example"
     yield 350                   # as above, for Adwaita 1.5
     dialogs().force_close()
     yield from until(lambda: dialogs() is None)
@@ -649,12 +656,12 @@ def steps():
     actions("SetState", GLib.Variant("(sva{sv})", ("port", GLib.Variant("i", 1), {})), "()")
     yield from until(lambda: len(replies) == 2)
     asked = []
-    threading.Thread(target=lambda: asked.append(ui.apps.running_port()), daemon=True).start()
+    threading.Thread(target=lambda: asked.append(apps.running_port()), daemon=True).start()
     yield from until(lambda: asked)
     assert asked == [w.proxy.port]
     # An external stop makes the Keep Running choice obsolete.
     w.close()
-    yield from until(lambda: isinstance(dialogs(), ui.Adw.AlertDialog))
+    yield from until(lambda: isinstance(dialogs(), Adw.AlertDialog))
     yield 350
     w.lookup_action("hide").activate(None)
     assert w.get_visible()
@@ -688,7 +695,7 @@ def steps():
 
     w._reset_settings()
     assert w.settings["welcomed"] and w.settings["fragment"] == 2
-    assert w.settings["method"] == ui.shaping.AUTO
+    assert w.settings["method"] == shaping.AUTO
     w._copy_diagnostics()
 
     # A proxy that dies while it is still starting is noticed once it is on.
@@ -706,15 +713,15 @@ def steps():
     # Language: the choice is saved, and Restart Now opens HelloShard again,
     # with the proxy back on if it was on.
     restarted = []
-    ui.os.execve = lambda path, args, env: restarted.append((args, env))
+    os.execve = lambda path, args, env: restarted.append((args, env))
     codes = w.languages
-    other = "de" if ui.i18n.chosen_language() != "de" and _("Settings") != "Einstellungen" \
+    other = "de" if i18n.chosen_language() != "de" and _("Settings") != "Einstellungen" \
         else "ru"
     # Reset restored the default port, which a real desktop session may own.
     w.set_port.set_value(free_port())
     w.set_language.set_selected(codes.index(other))
-    assert ui.i18n.chosen_language() == other
-    assert w.set_language.get_subtitle() == ui.i18n.NAMES[other]
+    assert i18n.chosen_language() == other
+    assert w.set_language.get_subtitle() == i18n.NAMES[other]
     assert w.language_note.get_visible()
     assert w.language_note.get_label() == _("Used when HelloShard opens again")
     w.lookup_action("toggle").activate(None)
@@ -724,10 +731,10 @@ def steps():
     assert w.state == ui.OFF and mode() == "'none'"
     assert restarted[0][0][-1] == "--turn-on"
     # The language of this run is not handed on: it would outlive the choice.
-    assert ui.i18n._WAS not in restarted[0][1]
+    assert i18n._WAS not in restarted[0][1]
     w.set_language.set_selected(0)
     assert not w.language_note.get_visible()
-    assert ui.i18n.chosen_language() == ""
+    assert i18n.chosen_language() == ""
     w.show_welcome()
     yield 500
 

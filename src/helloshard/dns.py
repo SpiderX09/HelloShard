@@ -16,7 +16,7 @@ from concurrent.futures import Future
 from contextvars import ContextVar
 from urllib.parse import urlsplit
 
-from helloshard import __version__, networks, problems
+from helloshard import __version__, events, networks, problems
 from helloshard.doh import close_idle, get as _fragmented_https_get
 from helloshard.i18n import _
 from helloshard.config import (
@@ -238,7 +238,7 @@ def _check_name(hostname):
             or any(not 1 <= len(label) <= 63 for label in name.split("."))):
         raise problems.mark(socket.gaierror(
             getattr(socket, "EAI_NONAME", -2),
-            f"{hostname} is not a valid site name"), problems.SITE_MISSING)
+            f"{hostname} is not a valid site name"), problems.BAD_NAME)
 
 
 def _is_local_name(hostname):
@@ -272,6 +272,7 @@ def _negative_error(hostname, reason):
 
 class BlockedByDNS(socket.gaierror):
     """The DNS service answered 0.0.0.0 or ::, its way of blocking a name."""
+    problem = problems.BLOCKED
 
 
 def _refuse_blocked(hostname, ip):
@@ -901,12 +902,7 @@ def _doh_lookup(hostname, qtype_name, qtype_num, log_q, deadline=None,
         return _DNS_TRANSPORT_FAIL, None
     if last_err is not None:
         if cert_failures:
-            log_q.put(problems.Event(
-                "WARNING",
-                f"TLS certificate verification failed for {cert_failures} "
-                f"DoH server(s) ({hostname}) — the resolver's certificate "
-                f"changed or the connection is being intercepted (TLS-MITM)",
-                problems.DNS_CERTIFICATE))
+            log_q.put(events.make("dns_certificate", count=cert_failures, host=hostname))
         else:
             log_q.put(("DEBUG",
                        f"All DoH servers exhausted for {hostname} "
@@ -1122,9 +1118,7 @@ def _resolve_name(hostname, use_doh, log_q, custom_doh_url=None,
         # unless the user chose to allow it.
         raise _secure_dns_error(hostname)
     else:
-        log_q.put(problems.Event("WARNING",
-                                 f"All DoH servers failed ({hostname}): no A record  "
-                                 f"-> trying public UDP DNS", problems.SECURE_DNS))
+        log_q.put(events.make("dns_to_public", host=hostname))
 
         # 2) Plain UDP DNS A to public resolvers.
         udp_a = _resolve_via_public_udp(hostname, log_q, qtype=_DNS_TYPE_A,
@@ -1132,7 +1126,7 @@ def _resolve_name(hostname, use_doh, log_q, custom_doh_url=None,
         if udp_a is not None:
             ip, ttl = udp_a
             _cache_put(cache_key, ip, ttl)
-            log_q.put(("INFO", f"Resolved {hostname} via public UDP DNS -> {ip}"))
+            log_q.put(events.make("resolved_udp", host=hostname, ip=ip))
             return ip
 
         # 3) Plain TCP DNS A — ISPs that rewrite UDP/53 often leave TCP/53 alone.
@@ -1141,7 +1135,7 @@ def _resolve_name(hostname, use_doh, log_q, custom_doh_url=None,
         if tcp_a is not None:
             ip, ttl = tcp_a
             _cache_put(cache_key, ip, ttl)
-            log_q.put(("INFO", f"Resolved {hostname} via public TCP DNS -> {ip}"))
+            log_q.put(events.make("resolved_tcp", host=hostname, ip=ip))
             return ip
 
     # 4) AAAA — IPv6-only hosts (e.g. ipv6.msftconnecttest.com).
@@ -1150,7 +1144,7 @@ def _resolve_name(hostname, use_doh, log_q, custom_doh_url=None,
     if aaaa_outcome == _DNS_OK:
         ip, ttl = aaaa_data
         _cache_put(cache_key, ip, ttl)
-        log_q.put(("INFO", f"Resolved {hostname} via DoH (IPv6) -> {ip}"))
+        log_q.put(events.make("resolved_v6", host=hostname, ip=ip))
         return ip
     if aaaa_outcome == _DNS_NXDOMAIN:
         # RCODE 3 covers the whole name, not just AAAA — fail fast.
@@ -1175,18 +1169,17 @@ def _resolve_name(hostname, use_doh, log_q, custom_doh_url=None,
     if udp_aaaa is not None:
         ip, ttl = udp_aaaa
         _cache_put(cache_key, ip, ttl)
-        log_q.put(("INFO", f"Resolved {hostname} via public UDP DNS (IPv6) -> {ip}"))
+        log_q.put(events.make("resolved_v6_udp", host=hostname, ip=ip))
         return ip
     tcp_aaaa = _resolve_via_public_tcp(hostname, log_q, qtype=_DNS_TYPE_AAAA,
                                        deadline=deadline)
     if tcp_aaaa is not None:
         ip, ttl = tcp_aaaa
         _cache_put(cache_key, ip, ttl)
-        log_q.put(("INFO", f"Resolved {hostname} via public TCP DNS (IPv6) -> {ip}"))
+        log_q.put(events.make("resolved_v6_tcp", host=hostname, ip=ip))
         return ip
 
-    log_q.put(problems.Event("WARNING", f"Public DNS unavailable for {hostname}  -> system DNS",
-                             problems.PUBLIC_DNS))
+    log_q.put(events.make("dns_to_system", host=hostname))
 
     # 5) Last resort — system resolver. getaddrinfo also sees AAAA, so
     #    AAAA-only hosts still resolve here. getaddrinfo cannot be

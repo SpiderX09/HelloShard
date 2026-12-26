@@ -15,6 +15,8 @@ PUBLIC_DNS = "public DNS unavailable"
 DNS_FAILED = "DNS lookup failed"
 DNS_BROKEN = "site DNS broken"
 SITE_MISSING = "site does not exist"
+BAD_NAME = "invalid site name"
+BLOCKED = "blocked by the DNS service"
 NO_ADDRESS = "site has no address"
 PRIVATE = "private address refused"
 NO_ROUTE = "no route"
@@ -42,15 +44,6 @@ OTHER = "other"
 
 ALL = frozenset(value for name, value in list(globals().items())
                 if name.isupper() and isinstance(value, str))
-
-
-class Event(tuple):
-    """A (level, text) pair for Activity that also says which problem it is."""
-
-    def __new__(cls, level, text, problem=OTHER):
-        event = super().__new__(cls, (level, text))
-        event.problem = problem
-        return event
 
 
 def mark(error, problem):

@@ -93,6 +93,11 @@
     <control>touch</control>
   </supports>
   <releases>
+    <release version="2.27.0" date="2026-12-26">
+      <description>
+        <p>Mostly internal work that makes later changes safer. With Detailed activity on, menus now belong to the right site.</p>
+      </description>
+    </release>
     <release version="2.26.0" date="2026-12-26">
       <description>
         <p>Secure DNS recovers sooner after an internet outage. Copy diagnostics counts problems reliably and shows how the connection has held up.</p>

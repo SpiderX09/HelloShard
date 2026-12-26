@@ -5,8 +5,7 @@ import ssl
 
 import pytest
 
-from helloshard import dns, proxy
-from helloshard.logformat import friendly_format
+from helloshard import dns, events as activity, proxy
 
 
 @pytest.mark.parametrize("suffix", ["/private-path?key=private-query", "?key=private-query"])
@@ -22,7 +21,7 @@ def test_http_activity_omits_path_and_query(monkeypatch, suffix):
     assert requests == [url]
     event = events.get_nowait()
     assert "private-" not in event[1]
-    assert friendly_format(*event) == ("CONN", "→  example.test:8080  (HTTP)")
+    assert activity.shown(event) == ("CONN", "→  example.test:8080  (HTTP)")
 
 
 @pytest.mark.parametrize("reply", ["success", "negative", "http", "transport", "certificate"])

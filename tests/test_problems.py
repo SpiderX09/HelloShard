@@ -9,7 +9,7 @@ from pathlib import Path
 
 import pytest
 
-from helloshard import diagnostics, dns, networks, problems, proxy, server
+from helloshard import diagnostics, dns, events, networks, problems, proxy, server
 from helloshard.settings import default_settings
 
 _SOURCE = Path(__file__).resolve().parents[1] / "src" / "helloshard"
@@ -28,6 +28,7 @@ def _failure(error, host="site.test"):
     (dns._secure_dns_error("a.test"), problems.SECURE_DNS),
     (dns._no_route_error("a.test", "::1"), problems.NO_ROUTE),
     (dns.PrivateAddress(-2, "private"), problems.PRIVATE),
+    (dns.BlockedByDNS(-2, "blocked"), problems.BLOCKED),
     (socket.gaierror(socket.EAI_NONAME, "Name or service not known"), problems.SITE_MISSING),
     (socket.gaierror(socket.EAI_AGAIN, "Try again"), problems.DNS_FAILED),
     (OSError(111, "Connection refused"), problems.REFUSED),
@@ -49,28 +50,31 @@ def test_a_site_name_cannot_pass_for_a_problem():
 
 
 def test_an_event_is_still_a_plain_pair():
-    event = problems.Event("WARNING", "text", problems.LOOP)
+    event = events.make("loop")
     level, text = event
-    assert (level, text) == event == ("WARNING", "text")
+    assert (level, text) == event == ("WARNING", "Refused a request to HelloShard's own port (loop).")
+    assert event.problem == problems.LOOP and event.site is None
 
 
-def test_every_warning_in_the_code_says_which_problem_it_is():
-    """A new warning must not end up under "other" unnoticed."""
-    named = 0
+def test_every_message_in_the_code_comes_from_the_table():
+    """Text of its own could be neither counted, translated nor given a menu.
+    Only internal details, which few people ever see, are plain pairs."""
+    used = {"connect", "request"} | {name for name in events._FAILURES.values()} | {"failed"}
     for path in _SOURCE.glob("*.py"):
         for node in ast.walk(ast.parse(path.read_text(encoding="utf-8"))):
-            if not isinstance(node, ast.Call) or not isinstance(node.func, ast.Attribute):
-                continue
-            first = node.args[0] if node.args else None
-            warns = isinstance(first, ast.Constant) and first.value in ("WARNING", "ERROR")
-            if node.func.attr in ("Event", "_log") and warns:
-                assert len(node.args) == 3, f"{path.name}:{node.lineno}"
-                named += 1
-            if node.func.attr == "put" and isinstance(first, ast.Tuple):
-                level = first.elts[0]
-                assert isinstance(level, ast.Constant) and level.value not in (
-                    "WARNING", "ERROR"), f"{path.name}:{node.lineno}"
-    assert named > 15
+            if isinstance(node, ast.Constant) and node.value in events.MESSAGES:
+                used.add(node.value)
+            if (isinstance(node, ast.Call) and isinstance(node.func, ast.Attribute)
+                    and node.func.attr == "put" and node.args
+                    and isinstance(node.args[0], ast.Tuple)):
+                assert node.args[0].elts[0].value == "DEBUG", f"{path.name}:{node.lineno}"
+    assert used == set(events.MESSAGES), "messages nobody sends"
+
+
+def test_every_warning_says_which_problem_it_is():
+    for kind, message in events.MESSAGES.items():
+        if message.level in ("WARNING", "ERROR"):
+            assert message.problem != problems.OTHER or message.detail == events._FAILED, kind
 
 
 # ── Copy diagnostics ─────────────────────────────────────────────────────────

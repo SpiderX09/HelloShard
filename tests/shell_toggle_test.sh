@@ -85,7 +85,7 @@ ui.ProxyServer.stop = gated(ui.ProxyServer.stop, "$T/stopping")
 add = ui.Window._add_entries
 def copy(self, entries):
     with open("$T/activity.log", "a") as log:
-        log.writelines(f"{level} {text}\n" for level, text, _count in entries)
+        log.writelines(f"{level} {text}\n" for level, text, *_rest in entries)
     add(self, entries)
 ui.Window._add_entries = copy
 sys.exit(app.main())
