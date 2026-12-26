@@ -26,6 +26,7 @@ def _failure(error, host="site.test"):
     (dns._negative_error("a.test", "noaddr"), problems.NO_ADDRESS),
     (dns._negative_error("a.test", "servfail"), problems.DNS_BROKEN),
     (dns._secure_dns_error("a.test"), problems.SECURE_DNS),
+    (dns._no_network_error("a.test"), problems.NO_NETWORK),
     (dns._no_route_error("a.test", "::1"), problems.NO_ROUTE),
     (dns.PrivateAddress(-2, "private"), problems.PRIVATE),
     (dns.BlockedByDNS(-2, "blocked"), problems.BLOCKED),
@@ -82,7 +83,7 @@ def test_every_warning_says_which_problem_it_is():
 def place(monkeypatch):
     where = ["02:00:00:00:00:01", "wlan0 A me"]
     monkeypatch.setattr(networks, "current", lambda: where[0])
-    monkeypatch.setattr(networks, "link", lambda: where[1])
+    monkeypatch.setattr(networks, "links", lambda: tuple(filter(None, where[1:])))
     return where
 
 
@@ -110,6 +111,34 @@ def test_only_real_network_changes_count(place):
     report = _report(app)
     assert "Network changes: 1, last under a minute ago\n" in report
     assert "Network: router identified\n" in report
+
+
+HOME, PHONE = "02:00:00:00:00:01", "02:00:00:00:00:02"
+
+
+@pytest.mark.parametrize("steps, changes", [
+    # Awake again: IPv6 is back before IPv4, and the router is not known yet.
+    ([("",), ("", "eth0 v6"), ("", "eth0 v4", "eth0 v6"), (HOME, "eth0 v4", "eth0 v6")], 0),
+    # From the cable to Wi-Fi of the same router, seen a moment later.
+    ([("", "wlan0 v4"), (HOME, "wlan0 v4", "wlan0 v6")], 0),
+    # To a phone's hotspot, whose IPv6 arrives while the cable's is still there.
+    ([("", "wlan0 v4", "eth0 v6"), ("", "wlan0 v4", "wlan0 v6"),
+      (PHONE, "wlan0 v4", "wlan0 v6")], 1),
+    ([(PHONE, "wlan0 v4"), (HOME, "eth0 v4")], 2),
+    # A VPN has no router, and may leave IPv6 alone.
+    ([("tun0", "tun0 v4", "eth0 v6"), (HOME, "eth0 v4", "eth0 v6")], 2),
+    # Nothing ever names the router, so its address has to do.
+    ([("", "wlan0 v4")], 1),
+    # A network with IPv6 only.
+    ([("", "wlan0 v6")], 1)])
+def test_one_network_is_not_taken_for_several(place, steps, changes):
+    place[:] = HOME, "eth0 v4", "eth0 v6"
+    app = server.ProxyServer()
+    for step in steps:
+        place[:] = step
+        app.network_changed()
+        app.network_changed()       # the desktop repeats itself
+    assert app.health()["changes"] == changes == app.health()["changes"]
 
 
 def test_the_report_names_no_network(place):

@@ -48,19 +48,19 @@ msgstr ""
 msgid "Turns the proxy on at login if you chose that, and otherwise puts back proxy settings after a crash"
 msgstr ""
 
-#: src/helloshard/dns.py:741
+#: src/helloshard/dns.py:759
 msgid "The address cannot contain spaces"
 msgstr ""
 
-#: src/helloshard/dns.py:745
+#: src/helloshard/dns.py:763
 msgid "Use an https:// address, for example https://dns.nextdns.io/PROFILE_ID"
 msgstr ""
 
-#: src/helloshard/dns.py:750
+#: src/helloshard/dns.py:768
 msgid "The address has an invalid port"
 msgstr ""
 
-#: src/helloshard/dns.py:754
+#: src/helloshard/dns.py:772
 msgid "The address can only use plain ASCII characters"
 msgstr ""
 
@@ -266,52 +266,57 @@ msgid "{host}: secure DNS is unavailable"
 msgstr ""
 
 #. Keep each {placeholder} exactly as it is.
-#: src/helloshard/events.py:156
+#: src/helloshard/events.py:155
+msgid "{host}: no network connection"
+msgstr ""
+
+#. Keep each {placeholder} exactly as it is.
+#: src/helloshard/events.py:158
 msgid "{host}: not opened, as its name points to this computer or a device on your network"
 msgstr ""
 
 #. Keep each {placeholder} exactly as it is.
-#: src/helloshard/events.py:159
+#: src/helloshard/events.py:161
 msgid "{host}: blocked by your DNS service"
 msgstr ""
 
 #. Keep each {placeholder} exactly as it is.
-#: src/helloshard/events.py:165
+#: src/helloshard/events.py:167
 msgid "{host}: a secure DNS server showed a certificate that is not valid. It may have changed, or someone may be intercepting the connection."
 msgstr ""
 
 #. Keep each {placeholder} exactly as it is.
-#: src/helloshard/events.py:170
+#: src/helloshard/events.py:172
 msgid "{host}: secure DNS is unavailable, trying public DNS"
 msgstr ""
 
 #. Keep each {placeholder} exactly as it is.
-#: src/helloshard/events.py:173
+#: src/helloshard/events.py:175
 msgid "{host}: public DNS is unavailable, using system DNS"
 msgstr ""
 
 #. Keep each {placeholder} exactly as it is.
-#: src/helloshard/events.py:175
+#: src/helloshard/events.py:177
 msgid "{host}: found through public DNS ({ip})"
 msgstr ""
 
 #. Keep each {placeholder} exactly as it is.
-#: src/helloshard/events.py:177
+#: src/helloshard/events.py:179
 msgid "{host}: found through public DNS over TCP ({ip})"
 msgstr ""
 
 #. Keep each {placeholder} exactly as it is.
-#: src/helloshard/events.py:179
+#: src/helloshard/events.py:181
 msgid "{host}: found an IPv6 address ({ip})"
 msgstr ""
 
 #. Keep each {placeholder} exactly as it is.
-#: src/helloshard/events.py:181
+#: src/helloshard/events.py:183
 msgid "{host}: found an IPv6 address through public DNS ({ip})"
 msgstr ""
 
 #. Keep each {placeholder} exactly as it is.
-#: src/helloshard/events.py:185
+#: src/helloshard/events.py:187
 msgid "{host}: found an IPv6 address through public DNS over TCP ({ip})"
 msgstr ""
 
@@ -323,12 +328,12 @@ msgstr ""
 msgid "Secure DNS only"
 msgstr ""
 
-#: src/helloshard/server.py:259
+#: src/helloshard/server.py:263
 #: src/helloshard/ui_settings.py:70
 msgid "Secure DNS"
 msgstr ""
 
-#: src/helloshard/server.py:260
+#: src/helloshard/server.py:264
 #: src/helloshard/ui_settings.py:380
 msgid "System DNS"
 msgstr ""
@@ -1014,7 +1019,7 @@ msgstr ""
 
 #: src/helloshard/ui_finder.py:106
 #: src/helloshard/ui_finder.py:107
-#: src/helloshard/ui_finder.py:279
+#: src/helloshard/ui_finder.py:282
 msgid "Testing…"
 msgstr ""
 
@@ -1066,58 +1071,66 @@ msgid "Check your connection and resolver settings. No connection methods were t
 msgstr ""
 
 #: src/helloshard/ui_finder.py:196
-msgid "No route to the address"
+msgid "No network connection"
 msgstr ""
 
 #: src/helloshard/ui_finder.py:197
-msgid "DNS found an address, but your network has no route to it."
+msgid "Connect to a network, then test again. No connection methods were tested."
 msgstr ""
 
 #: src/helloshard/ui_finder.py:199
-msgid "Not opened for your safety"
+msgid "No route to the address"
 msgstr ""
 
 #: src/helloshard/ui_finder.py:200
-msgid "This name points to your computer or a device on your network. If you expect that, let the site skip HelloShard."
+msgid "DNS found an address, but your network has no route to it."
+msgstr ""
+
+#: src/helloshard/ui_finder.py:202
+msgid "Not opened for your safety"
 msgstr ""
 
 #: src/helloshard/ui_finder.py:203
+msgid "This name points to your computer or a device on your network. If you expect that, let the site skip HelloShard."
+msgstr ""
+
+#: src/helloshard/ui_finder.py:206
 msgid "Check your connection and DNS settings, then try again."
 msgstr ""
 
 #. Keep each {placeholder} exactly as it is.
-#: src/helloshard/ui_finder.py:211
+#: src/helloshard/ui_finder.py:214
 msgid "The site’s home address replied with “{method}”"
 msgstr ""
 
-#: src/helloshard/ui_finder.py:213
+#: src/helloshard/ui_finder.py:216
 msgid "Open the page in your browser to check access."
 msgstr ""
 
 #. Keep each {placeholder} exactly as it is.
-#: src/helloshard/ui_finder.py:218
+#: src/helloshard/ui_finder.py:221
 msgid "Automatic now uses this method for {site}."
 msgstr ""
 
-#: src/helloshard/ui_finder.py:220
+#: src/helloshard/ui_finder.py:223
 msgid "This is your current method."
 msgstr ""
 
-#: src/helloshard/ui_finder.py:230
+#: src/helloshard/ui_finder.py:233
 msgid "The page was small, so this could not show whether longer downloads are cut off."
 msgstr ""
 
-#: src/helloshard/ui_finder.py:257
+#: src/helloshard/ui_finder.py:260
 msgid "Enter a site name, such as example.org"
 msgstr ""
 
 #. Keep each {placeholder} exactly as it is.
-#: src/helloshard/ui_finder.py:316
+#: src/helloshard/ui_finder.py:319
 msgid "Now using “{method}”"
 msgstr ""
 
 #. Keep each {placeholder} exactly as it is.
-#: src/helloshard/ui_finder.py:318
+#: src/helloshard/ui_finder.py:321
 msgid "“{method}” is used when you turn the proxy on"
 msgstr ""
 

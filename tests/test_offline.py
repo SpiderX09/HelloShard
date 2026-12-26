@@ -1,0 +1,68 @@
+"""With no network at all, a failed lookup says nothing about secure DNS."""
+from __future__ import annotations
+
+import queue
+import socket
+
+import pytest
+
+from helloshard import dns, events, problems
+
+CUSTOM = "https://dns.example/profile"
+
+
+@pytest.fixture(autouse=True)
+def unreachable(monkeypatch):
+    def get(*_args, **_kwargs):
+        raise OSError(101, "Network is unreachable")
+    monkeypatch.setattr(dns, "_fragmented_https_get", get)
+    monkeypatch.setattr(dns, "_family_usable", lambda _family: True)    # remembered
+    dns.clear_caches()
+    yield
+    dns.clear_caches()
+
+
+def lookup(**options):
+    log = queue.Queue()
+    before = dns.secure_dns_counts()
+    with pytest.raises(OSError) as caught:
+        dns.resolve_doh("site.example", True, log, **options)
+    answered, failed = dns.secure_dns_counts()
+    assert answered == before[0]
+    return caught.value, failed - before[1], [entry[1] for entry in log.queue
+                                              if entry[0] != "DEBUG"]
+
+
+@pytest.mark.parametrize("url", [None, CUSTOM])
+def test_no_network_is_not_held_against_secure_dns(monkeypatch, url):
+    monkeypatch.setattr(dns, "offline", lambda: True)
+    for _attempt in range(3):
+        error, failed, _log = lookup(custom_doh_url=url)
+        assert problems.of(error) == problems.NO_NETWORK and failed == 0
+    assert dns.secure_dns_failures() == 0       # so the window does not warn
+    event = events.failed("site.example", 443, error)
+    assert events.shown(event) == ("WARNING", "site.example: no network connection")
+
+
+@pytest.mark.parametrize("url", [None, CUSTOM])
+def test_secure_dns_failing_on_a_working_network_still_counts(url):
+    error, failed, _log = lookup(custom_doh_url=url)
+    assert problems.of(error) == problems.SECURE_DNS and failed == 1
+    assert dns.secure_dns_failures() == 1
+
+
+def test_the_backup_is_not_announced_without_a_network(monkeypatch):
+    def nothing(*_args, **_kwargs):
+        raise socket.gaierror(socket.EAI_AGAIN, "Temporary failure in name resolution")
+    monkeypatch.setattr(dns, "offline", lambda: True)
+    monkeypatch.setattr(dns, "_system_lookup", nothing)
+    error, failed, log = lookup(allow_fallback=True)
+    assert problems.of(error) == problems.NO_NETWORK and failed == 0 and log == []
+
+
+def test_the_backup_still_knows_names_on_a_network_without_internet(monkeypatch):
+    monkeypatch.setattr(dns, "offline", lambda: True)
+    monkeypatch.setattr(dns, "_system_lookup", lambda _host: "192.0.2.9")
+    monkeypatch.setattr(dns, "_public_only", lambda _host, ips, secure: ips)
+    assert dns._resolve_name("wiki.example", True, queue.Queue(),
+                             allow_fallback=True) == "192.0.2.9"

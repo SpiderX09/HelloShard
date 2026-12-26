@@ -49,19 +49,19 @@ msgstr "В пункте меню приложений нет подходяще�
 msgid "Turns the proxy on at login if you chose that, and otherwise puts back proxy settings after a crash"
 msgstr "Включает прокси при входе в систему, если вы это выбрали, а иначе восстанавливает настройки прокси после сбоя"
 
-#: src/helloshard/dns.py:741
+#: src/helloshard/dns.py:759
 msgid "The address cannot contain spaces"
 msgstr "Адрес не может содержать пробелы"
 
-#: src/helloshard/dns.py:745
+#: src/helloshard/dns.py:763
 msgid "Use an https:// address, for example https://dns.nextdns.io/PROFILE_ID"
 msgstr "Используйте адрес https://, например https://dns.nextdns.io/PROFILE_ID"
 
-#: src/helloshard/dns.py:750
+#: src/helloshard/dns.py:768
 msgid "The address has an invalid port"
 msgstr "В адресе указан недопустимый порт"
 
-#: src/helloshard/dns.py:754
+#: src/helloshard/dns.py:772
 msgid "The address can only use plain ASCII characters"
 msgstr "Адрес может содержать только символы ASCII"
 
@@ -267,52 +267,57 @@ msgid "{host}: secure DNS is unavailable"
 msgstr "{host}: защищённый DNS недоступен"
 
 #. Keep each {placeholder} exactly as it is.
-#: src/helloshard/events.py:156
+#: src/helloshard/events.py:155
+msgid "{host}: no network connection"
+msgstr "{host}: нет подключения к сети"
+
+#. Keep each {placeholder} exactly as it is.
+#: src/helloshard/events.py:158
 msgid "{host}: not opened, as its name points to this computer or a device on your network"
 msgstr "{host}: не открыто, так как имя указывает на этот компьютер или устройство в вашей сети"
 
 #. Keep each {placeholder} exactly as it is.
-#: src/helloshard/events.py:159
+#: src/helloshard/events.py:161
 msgid "{host}: blocked by your DNS service"
 msgstr "{host}: заблокировано вашей службой DNS"
 
 #. Keep each {placeholder} exactly as it is.
-#: src/helloshard/events.py:165
+#: src/helloshard/events.py:167
 msgid "{host}: a secure DNS server showed a certificate that is not valid. It may have changed, or someone may be intercepting the connection."
 msgstr "{host}: защищённый DNS-сервер предъявил недействительный сертификат. Возможно, он изменился или кто-то перехватывает соединение."
 
 #. Keep each {placeholder} exactly as it is.
-#: src/helloshard/events.py:170
+#: src/helloshard/events.py:172
 msgid "{host}: secure DNS is unavailable, trying public DNS"
 msgstr "{host}: защищённый DNS недоступен, пробуем публичный DNS"
 
 #. Keep each {placeholder} exactly as it is.
-#: src/helloshard/events.py:173
+#: src/helloshard/events.py:175
 msgid "{host}: public DNS is unavailable, using system DNS"
 msgstr "{host}: публичный DNS недоступен, используется системный DNS"
 
 #. Keep each {placeholder} exactly as it is.
-#: src/helloshard/events.py:175
+#: src/helloshard/events.py:177
 msgid "{host}: found through public DNS ({ip})"
 msgstr "{host}: адрес найден через публичный DNS ({ip})"
 
 #. Keep each {placeholder} exactly as it is.
-#: src/helloshard/events.py:177
+#: src/helloshard/events.py:179
 msgid "{host}: found through public DNS over TCP ({ip})"
 msgstr "{host}: адрес найден через публичный DNS по TCP ({ip})"
 
 #. Keep each {placeholder} exactly as it is.
-#: src/helloshard/events.py:179
+#: src/helloshard/events.py:181
 msgid "{host}: found an IPv6 address ({ip})"
 msgstr "{host}: найден адрес IPv6 ({ip})"
 
 #. Keep each {placeholder} exactly as it is.
-#: src/helloshard/events.py:181
+#: src/helloshard/events.py:183
 msgid "{host}: found an IPv6 address through public DNS ({ip})"
 msgstr "{host}: адрес IPv6 найден через публичный DNS ({ip})"
 
 #. Keep each {placeholder} exactly as it is.
-#: src/helloshard/events.py:185
+#: src/helloshard/events.py:187
 msgid "{host}: found an IPv6 address through public DNS over TCP ({ip})"
 msgstr "{host}: адрес IPv6 найден через публичный DNS по TCP ({ip})"
 
@@ -324,12 +329,12 @@ msgstr "Без HelloShard"
 msgid "Secure DNS only"
 msgstr "Только защищённый DNS"
 
-#: src/helloshard/server.py:259
+#: src/helloshard/server.py:263
 #: src/helloshard/ui_settings.py:70
 msgid "Secure DNS"
 msgstr "Защищённый DNS"
 
-#: src/helloshard/server.py:260
+#: src/helloshard/server.py:264
 #: src/helloshard/ui_settings.py:380
 msgid "System DNS"
 msgstr "Системный DNS"
@@ -1016,7 +1021,7 @@ msgstr "Способы"
 
 #: src/helloshard/ui_finder.py:106
 #: src/helloshard/ui_finder.py:107
-#: src/helloshard/ui_finder.py:279
+#: src/helloshard/ui_finder.py:282
 msgid "Testing…"
 msgstr "Проверка…"
 
@@ -1068,58 +1073,66 @@ msgid "Check your connection and resolver settings. No connection methods were t
 msgstr "Проверьте подключение и настройки DNS-сервера. Способы подключения не проверялись."
 
 #: src/helloshard/ui_finder.py:196
+msgid "No network connection"
+msgstr "Нет подключения к сети"
+
+#: src/helloshard/ui_finder.py:197
+msgid "Connect to a network, then test again. No connection methods were tested."
+msgstr "Подключитесь к сети и повторите проверку. Способы подключения не проверялись."
+
+#: src/helloshard/ui_finder.py:199
 msgid "No route to the address"
 msgstr "Нет маршрута к адресу"
 
-#: src/helloshard/ui_finder.py:197
+#: src/helloshard/ui_finder.py:200
 msgid "DNS found an address, but your network has no route to it."
 msgstr "DNS нашла адрес, но в вашей сети нет маршрута к нему."
 
-#: src/helloshard/ui_finder.py:199
+#: src/helloshard/ui_finder.py:202
 msgid "Not opened for your safety"
 msgstr "Не открыто ради вашей безопасности"
 
-#: src/helloshard/ui_finder.py:200
+#: src/helloshard/ui_finder.py:203
 msgid "This name points to your computer or a device on your network. If you expect that, let the site skip HelloShard."
 msgstr "Это имя указывает на ваш компьютер или устройство в вашей сети. Если так и должно быть, открывайте сайт в обход HelloShard."
 
-#: src/helloshard/ui_finder.py:203
+#: src/helloshard/ui_finder.py:206
 msgid "Check your connection and DNS settings, then try again."
 msgstr "Проверьте подключение и настройки DNS, затем повторите попытку."
 
 #. Keep each {placeholder} exactly as it is.
-#: src/helloshard/ui_finder.py:211
+#: src/helloshard/ui_finder.py:214
 msgid "The site’s home address replied with “{method}”"
 msgstr "По адресу главной страницы получен ответ со способом «{method}»"
 
-#: src/helloshard/ui_finder.py:213
+#: src/helloshard/ui_finder.py:216
 msgid "Open the page in your browser to check access."
 msgstr "Откройте нужную страницу в браузере, чтобы проверить доступ."
 
 #. Keep each {placeholder} exactly as it is.
-#: src/helloshard/ui_finder.py:218
+#: src/helloshard/ui_finder.py:221
 msgid "Automatic now uses this method for {site}."
 msgstr "Теперь в автоматическом режиме для {site} используется этот способ."
 
-#: src/helloshard/ui_finder.py:220
+#: src/helloshard/ui_finder.py:223
 msgid "This is your current method."
 msgstr "Это ваш текущий способ."
 
-#: src/helloshard/ui_finder.py:230
+#: src/helloshard/ui_finder.py:233
 msgid "The page was small, so this could not show whether longer downloads are cut off."
 msgstr "Страница небольшая, поэтому нельзя сказать, обрываются ли более длинные загрузки."
 
-#: src/helloshard/ui_finder.py:257
+#: src/helloshard/ui_finder.py:260
 msgid "Enter a site name, such as example.org"
 msgstr "Введите имя сайта, например example.org"
 
 #. Keep each {placeholder} exactly as it is.
-#: src/helloshard/ui_finder.py:316
+#: src/helloshard/ui_finder.py:319
 msgid "Now using “{method}”"
 msgstr "Теперь используется «{method}»"
 
 #. Keep each {placeholder} exactly as it is.
-#: src/helloshard/ui_finder.py:318
+#: src/helloshard/ui_finder.py:321
 msgid "“{method}” is used when you turn the proxy on"
 msgstr "«{method}» будет использоваться, когда вы включите прокси"
 

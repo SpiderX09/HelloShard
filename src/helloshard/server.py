@@ -148,6 +148,9 @@ class _Connections:
                 continue
             if address and is_stranded(address):
                 stranded.append(sock)
+        # Their handlers can take a while to finish, and the desktop reports one
+        # change several times. Each must count only once.
+        self.discard(*stranded)
         for sock in stranded:
             self._hang_up(sock)
         return len(stranded)
@@ -174,7 +177,8 @@ class ProxyServer:
         self._sign_in = None         # the current or last signin.SignIn
         self._sign_in_network = ""   # networks.current() where it was allowed
         self._sign_in_link = ""      # and networks.link()
-        self._network = networks.current(), networks.link()     # the last one seen
+        self._network = networks.current(), networks.links()    # the last one seen
+        self._other_network_at = None       # since when it may be another one
         self._network_changes = 0
         self._network_changed_at = None     # by BOOTTIME, which includes sleep
         self._wakes = 0
@@ -313,31 +317,40 @@ class ProxyServer:
                 self.log_q.put(events.make("skip_list_failed", error=exc))
                 return False
 
-    def _count_network(self, resumed):
+    def _count_network(self, settled=False):
         """For diagnostics. The desktop reports much smaller changes too."""
-        now = networks.current(), networks.link()
+        now = networks.current(), networks.links()
         with self._lock:
-            self._wakes += resumed
-            if not now[1] or networks.same(now, self._network):
-                if now[1]:
-                    self._network = now     # the router can show up late
+            if not now[1]:
                 return
+            if networks.same(now, self._network):
+                # Keep the name until there is another: the router can show up
+                # late, and turn out to be a different one.
+                self._network = now[0] or self._network[0], now[1]
+                self._other_network_at = None
+                return
+            at = self._other_network_at or time.clock_gettime(time.CLOCK_BOOTTIME)
             if self._network[1]:
+                if not now[0] and not settled:
+                    self._other_network_at = at     # its router will tell
+                    return
                 self._network_changes += 1
-                self._network_changed_at = time.clock_gettime(time.CLOCK_BOOTTIME)
+                self._network_changed_at = at
             self._network = now
+            self._other_network_at = None
 
     def health(self):
         """How things have gone since launch, without naming any network."""
+        self._count_network(settled=True)
         with self._lock:
-            name, link = self._network
+            name, attached = self._network
             changed = self._network_changed_at
             answered, failed = secure_dns_counts()
             return {
                 "running": None if self.started_at is None or self._thread is None
                 else time.monotonic() - self.started_at,
                 "network": "router identified" if ":" in name else
-                "router not identified" if link else "none",
+                "router not identified" if attached else "none",
                 "changes": self._network_changes,
                 "changed": None if changed is None
                 else time.clock_gettime(time.CLOCK_BOOTTIME) - changed,
@@ -348,8 +361,9 @@ class ProxyServer:
     def network_changed(self, resumed=False):
         """Let go of connections made through a network that is gone, so apps
         open new ones now instead of waiting for replies that cannot come."""
-        self._count_network(resumed)
+        self._count_network()
         with self._lock:
+            self._wakes += resumed
             if self._on_sign_in_network() is False:
                 if self.signing_in:
                     self.end_sign_in()

@@ -247,6 +247,8 @@ def test_only_connections_from_a_lost_address_end(monkeypatch):
             assert old_peer.recv(9) == b""
             kept.sendall(b"y")
             assert kept_peer.recv(9) == b"y"
+            app.network_changed()   # the same change, reported again
+            assert app.health()["ended"] == 1
     assert "ended connections" in app.log_q.drain(9)[1][-1][0][1]
 
 

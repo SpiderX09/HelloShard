@@ -39,25 +39,45 @@ def link():
     its own. For when current() cannot name the router. Unlike that, it can
     change on one network, and "" means that there is no way out."""
     try:
-        default = _default_route()
-        if default is not None:
-            return f"{default[0]} {default[2]} {_own_address(socket.AF_INET, '1.1.1.1')}"
-        default = min((r for r in _ipv6_routes() if r[1] == "00" and r[0] == "0" * 32),
-                      key=lambda r: int(r[5], 16), default=None)
-        if default is not None:
-            # Only the network's half: the other changes for privacy.
-            own = ipaddress.ip_address(_own_address(socket.AF_INET6, "2606:4700:4700::1111"))
-            return f"{default[9]} {default[4]} {own.packed[:8].hex()}"
+        return _ipv4_link() or _ipv6_link()
     except (OSError, ValueError, IndexError):
-        pass
-    return ""
+        return ""
+
+
+def links():
+    """Like link(), but for IPv4 and IPv6 apart, without what is missing. After
+    a wake one of them can be back before the other."""
+    found = []
+    for read in (_ipv4_link, _ipv6_link):
+        try:
+            found.append(read())
+        except (OSError, ValueError, IndexError):
+            pass
+    return tuple(filter(None, found))
+
+
+def _ipv4_link():
+    default = _default_route()
+    if default is None:
+        return ""
+    return f"{default[0]} {default[2]} {_own_address(socket.AF_INET, '1.1.1.1')}"
+
+
+def _ipv6_link():
+    default = min((r for r in _ipv6_routes() if r[1] == "00" and r[0] == "0" * 32),
+                  key=lambda r: int(r[5], 16), default=None)
+    if default is None:
+        return ""
+    # Only the network's half: the other changes for privacy.
+    own = ipaddress.ip_address(_own_address(socket.AF_INET6, "2606:4700:4700::1111"))
+    return f"{default[9]} {default[4]} {own.packed[:8].hex()}"
 
 
 def same(one, other):
-    """Whether two (current(), link()) pairs are of one network."""
-    if ":" in one[0] and ":" in other[0]:       # both routers are known
-        return one[0] == other[0]
-    return one[1] == other[1]
+    """Whether two (current(), links()) pairs are of one network."""
+    if one[0] and other[0] and (":" in one[0] or ":" in other[0]):
+        return one[0] == other[0]               # a router is known, both have a name
+    return not set(one[1]).isdisjoint(other[1])
 
 
 def ipv6_neighbours():
