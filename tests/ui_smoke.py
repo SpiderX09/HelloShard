@@ -180,12 +180,53 @@ def steps():
                      and label.get_height() > 0)
     row = find_widget(w.log_pages, Gtk.Label, site).get_parent()
     assert row.more.get_visible()
+    # A site has a named, focusable button before it has a menu. Keyboard
+    # activation must create the same actions as opening the popup directly.
+    more = row.more
+    assert more.get_popover() is None and more.get_menu_model() is None
+    assert Gtk.test_accessible_has_property(more, Gtk.AccessibleProperty.LABEL)
+    assert more.grab_focus()
+    more.activate()
+    yield from until(lambda: more.get_popover() and more.get_popover().get_mapped())
+
+    def menu_actions(button):
+        menu = button.get_menu_model()
+        return [(menu.get_item_attribute_value(i, "action", None).unpack(),
+                 menu.get_item_attribute_value(i, "target", None).unpack())
+                for i in range(menu.get_n_items())]
+
+    assert menu_actions(more) == [("win.test-site", "level.test"),
+                                  ("win.skip-site", "level.test")]
+    original = more.get_popover()
+    more.popdown()
+    yield from until(lambda: not original.get_mapped())
+    more.popup()
+    yield from until(original.get_mapped)
+    assert more.get_popover() == original
+    more.popdown()
+    yield from until(lambda: not original.get_mapped())
     middles = []
     for part in (row.icon, row.text, row.time):
         found, bounds = part.compute_bounds(row)
         assert found
         middles.append(bounds.get_y() + bounds.get_height() / 2)
     assert max(middles) - min(middles) <= 2, middles
+    # Discard the menu when GTK releases the row, even while it is open.
+    more.popup()
+    yield from until(original.get_mapped)
+    w.log.remove_all()
+    yield from until(lambda: more.get_popover() is None and not original.get_mapped())
+    w.proxy.log_q.put(events.connect("2001:db8::5", 443))
+    w._drain_log()
+    text = w.log.get_item(0).text
+    yield from until(lambda: (label := find_widget(w.log_pages, Gtk.Label, text))
+                     and label.get_mapped())
+    button = find_widget(w.log_pages, Gtk.Label, text).get_parent().more
+    assert button.get_menu_model() is None
+    button.popup()
+    yield from until(lambda: button.get_popover() and button.get_popover().get_mapped())
+    assert menu_actions(button) == [("win.skip-site", "2001:db8::5")]
+    button.popdown()
     w.stack.set_visible_child_name("home")
     w.log.remove_all()
 

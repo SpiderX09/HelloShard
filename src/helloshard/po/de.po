@@ -478,8 +478,8 @@ msgid "Turn proxy on or off"
 msgstr "Proxy ein- oder ausschalten"
 
 #: src/helloshard/ui.py:198
-#: src/helloshard/ui_activity.py:59
 #: src/helloshard/ui_activity.py:60
+#: src/helloshard/ui_activity.py:61
 msgid "Search activity"
 msgstr "Aktivität durchsuchen"
 
@@ -680,81 +680,81 @@ msgstr "Teilt den Anfang jeder sicheren Verbindung auf, damit sie an Filtern vor
 msgid "translator-credits"
 msgstr ""
 
-#: src/helloshard/ui_activity.py:57
+#: src/helloshard/ui_activity.py:58
 msgid "Activity log"
 msgstr "Aktivitätsprotokoll"
 
-#: src/helloshard/ui_activity.py:63
+#: src/helloshard/ui_activity.py:64
 msgid "Show Only Problems"
 msgstr "Nur Probleme anzeigen"
 
-#: src/helloshard/ui_activity.py:65
+#: src/helloshard/ui_activity.py:66
 msgid "Copy Log"
 msgstr "Protokoll kopieren"
 
-#: src/helloshard/ui_activity.py:67
+#: src/helloshard/ui_activity.py:68
 msgid "Clear Log"
 msgstr "Protokoll leeren"
 
-#: src/helloshard/ui_activity.py:171
+#: src/helloshard/ui_activity.py:172
 #: src/helloshard/ui_apps.py:110
 msgid "No Matches"
 msgstr "Keine Treffer"
 
-#: src/helloshard/ui_activity.py:171
+#: src/helloshard/ui_activity.py:172
 msgid "No Activity Yet"
 msgstr "Noch keine Aktivität"
 
-#: src/helloshard/ui_activity.py:173
+#: src/helloshard/ui_activity.py:174
 msgid "Try a different search or filter"
 msgstr "Versuchen Sie eine andere Suche oder einen anderen Filter"
 
-#: src/helloshard/ui_activity.py:174
+#: src/helloshard/ui_activity.py:175
 msgid "Connections appear here while the proxy is on"
 msgstr "Verbindungen erscheinen hier, während der Proxy an ist"
 
-#: src/helloshard/ui_activity.py:189
+#: src/helloshard/ui_activity.py:190
 msgid "More Options"
 msgstr "Weitere Optionen"
 
-#: src/helloshard/ui_activity.py:200
+#: src/helloshard/ui_activity.py:201
 msgid "Warning"
 msgstr "Warnung"
 
-#: src/helloshard/ui_activity.py:200
+#: src/helloshard/ui_activity.py:201
 msgid "Error"
 msgstr "Fehler"
 
 #. Keep each {placeholder} exactly as it is.
-#: src/helloshard/ui_activity.py:211
+#: src/helloshard/ui_activity.py:212
 msgid "More options for {site}"
 msgstr "Weitere Optionen für {site}"
 
 #. Keep each {placeholder} exactly as it is.
-#: src/helloshard/ui_activity.py:214
+#: src/helloshard/ui_activity.py:233
 msgid "Test {site}"
 msgstr "{site} testen"
 
 #. Keep each {placeholder} exactly as it is.
-#: src/helloshard/ui_activity.py:217
+#: src/helloshard/ui_activity.py:236
 msgid "Skip HelloShard for {site}"
 msgstr "{site} ohne HelloShard öffnen"
 
-#: src/helloshard/ui_activity.py:229
+#: src/helloshard/ui_activity.py:248
 msgid "Log copied"
 msgstr "Protokoll auf Englisch kopiert"
 
-#: src/helloshard/ui_activity.py:240
+#: src/helloshard/ui_activity.py:259
 msgid "Log cleared"
 msgstr "Protokoll geleert"
 
-#: src/helloshard/ui_activity.py:240
+#: src/helloshard/ui_activity.py:259
 #: src/helloshard/ui_settings.py:318
 #: src/helloshard/ui_skiplist.py:87
 msgid "Undo"
 msgstr "Rückgängig"
 
-#: src/helloshard/ui_activity.py:267
+#: src/helloshard/ui_activity.py:286
 msgid "Diagnostics copied"
 msgstr "Diagnosedaten kopiert"
 

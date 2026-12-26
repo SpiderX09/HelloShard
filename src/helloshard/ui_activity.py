@@ -51,6 +51,7 @@ class ActivityPage:
         factory = Gtk.SignalListItemFactory()
         factory.connect("setup", self._setup_log_row)
         factory.connect("bind", self._bind_log_row)
+        factory.connect("unbind", self._unbind_log_row)
         listing = Gtk.ListView(model=Gtk.NoSelection(model=self.log_view),
                                factory=factory, show_separators=True,
                                css_classes=["card"])
@@ -209,15 +210,33 @@ class ActivityPage:
         row.more.set_visible(site is not None)
         if site is not None:
             name_control(row.more, _("More options for {site}").format(site=site))
-            menu = Gio.Menu()
-            if finder.clean_site(site) is not None:
-                item = Gio.MenuItem.new(_("Test {site}").format(site=site), None)
-                item.set_action_and_target_value("win.test-site", GLib.Variant("s", site))
-                menu.append_item(item)
-            item = Gio.MenuItem.new(_("Skip HelloShard for {site}").format(site=site), None)
-            item.set_action_and_target_value("win.skip-site", GLib.Variant("s", site))
+            # GTK binds rows even while Activity is hidden. Build the menu
+            # only on first use, keeping just the site as callback data.
+            row.more.set_create_popup_func(ActivityPage._create_site_menu, site)
+
+    @staticmethod
+    def _unbind_log_row(_factory, item):
+        # A recycled button must never act on the previous site.
+        button = item.get_child().more
+        button.set_create_popup_func(None)
+        if button.get_popover() is not None:
+            button.popdown()
+            button.set_menu_model(None)
+
+    @staticmethod
+    def _create_site_menu(button, site):
+        # GTK can call this again each time the same button opens.
+        if button.get_popover() is not None:
+            return
+        menu = Gio.Menu()
+        if finder.clean_site(site) is not None:
+            item = Gio.MenuItem.new(_("Test {site}").format(site=site), None)
+            item.set_action_and_target_value("win.test-site", GLib.Variant("s", site))
             menu.append_item(item)
-            row.more.set_menu_model(menu)
+        item = Gio.MenuItem.new(_("Skip HelloShard for {site}").format(site=site), None)
+        item.set_action_and_target_value("win.skip-site", GLib.Variant("s", site))
+        menu.append_item(item)
+        button.set_menu_model(menu)
 
     def _copy_log(self, *_args):
         """Copy the listed entries, in English like the diagnostics."""

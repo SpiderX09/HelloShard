@@ -6,6 +6,12 @@ for its history. The Linux application has been rebranded from SNIper to
 HelloShard; saved preferences and proxy recovery files retain their old paths
 to keep existing installations working.
 
+## 2.30.0 — 2026-12-26
+
+- **Activity uses less memory when the log fills up.** HelloShard builds a
+  connection's menu the first time you open it. The log still keeps up to
+  2,000 rows, and the same actions are available from the keyboard.
+
 ## 2.29.2 — 2026-12-26
 
 ### Fixed

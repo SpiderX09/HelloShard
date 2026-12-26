@@ -479,8 +479,8 @@ msgid "Turn proxy on or off"
 msgstr "Включить или выключить прокси"
 
 #: src/helloshard/ui.py:198
-#: src/helloshard/ui_activity.py:59
 #: src/helloshard/ui_activity.py:60
+#: src/helloshard/ui_activity.py:61
 msgid "Search activity"
 msgstr "Поиск в журнале"
 
@@ -681,81 +681,81 @@ msgstr "Разделяет начало каждого защищённого с
 msgid "translator-credits"
 msgstr ""
 
-#: src/helloshard/ui_activity.py:57
+#: src/helloshard/ui_activity.py:58
 msgid "Activity log"
 msgstr "Журнал соединений"
 
-#: src/helloshard/ui_activity.py:63
+#: src/helloshard/ui_activity.py:64
 msgid "Show Only Problems"
 msgstr "Показывать только проблемы"
 
-#: src/helloshard/ui_activity.py:65
+#: src/helloshard/ui_activity.py:66
 msgid "Copy Log"
 msgstr "Копировать журнал"
 
-#: src/helloshard/ui_activity.py:67
+#: src/helloshard/ui_activity.py:68
 msgid "Clear Log"
 msgstr "Очистить журнал"
 
-#: src/helloshard/ui_activity.py:171
+#: src/helloshard/ui_activity.py:172
 #: src/helloshard/ui_apps.py:110
 msgid "No Matches"
 msgstr "Ничего не найдено"
 
-#: src/helloshard/ui_activity.py:171
+#: src/helloshard/ui_activity.py:172
 msgid "No Activity Yet"
 msgstr "Записей пока нет"
 
-#: src/helloshard/ui_activity.py:173
+#: src/helloshard/ui_activity.py:174
 msgid "Try a different search or filter"
 msgstr "Попробуйте другой запрос или фильтр"
 
-#: src/helloshard/ui_activity.py:174
+#: src/helloshard/ui_activity.py:175
 msgid "Connections appear here while the proxy is on"
 msgstr "Соединения появляются здесь, пока прокси включён"
 
-#: src/helloshard/ui_activity.py:189
+#: src/helloshard/ui_activity.py:190
 msgid "More Options"
 msgstr "Другие действия"
 
-#: src/helloshard/ui_activity.py:200
+#: src/helloshard/ui_activity.py:201
 msgid "Warning"
 msgstr "Предупреждение"
 
-#: src/helloshard/ui_activity.py:200
+#: src/helloshard/ui_activity.py:201
 msgid "Error"
 msgstr "Ошибка"
 
 #. Keep each {placeholder} exactly as it is.
-#: src/helloshard/ui_activity.py:211
+#: src/helloshard/ui_activity.py:212
 msgid "More options for {site}"
 msgstr "Другие действия для {site}"
 
 #. Keep each {placeholder} exactly as it is.
-#: src/helloshard/ui_activity.py:214
+#: src/helloshard/ui_activity.py:233
 msgid "Test {site}"
 msgstr "Проверить {site}"
 
 #. Keep each {placeholder} exactly as it is.
-#: src/helloshard/ui_activity.py:217
+#: src/helloshard/ui_activity.py:236
 msgid "Skip HelloShard for {site}"
 msgstr "Открывать {site} в обход HelloShard"
 
-#: src/helloshard/ui_activity.py:229
+#: src/helloshard/ui_activity.py:248
 msgid "Log copied"
 msgstr "Журнал скопирован на английском"
 
-#: src/helloshard/ui_activity.py:240
+#: src/helloshard/ui_activity.py:259
 msgid "Log cleared"
 msgstr "Журнал очищен"
 
-#: src/helloshard/ui_activity.py:240
+#: src/helloshard/ui_activity.py:259
 #: src/helloshard/ui_settings.py:318
 #: src/helloshard/ui_skiplist.py:87
 msgid "Undo"
 msgstr "Отменить"
 
-#: src/helloshard/ui_activity.py:267
+#: src/helloshard/ui_activity.py:286
 msgid "Diagnostics copied"
 msgstr "Диагностика скопирована"
 
