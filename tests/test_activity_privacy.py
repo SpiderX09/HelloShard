@@ -21,7 +21,7 @@ def test_http_activity_omits_path_and_query(monkeypatch, suffix):
     assert requests == [url]
     event = events.get_nowait()
     assert "private-" not in event[1]
-    assert activity.shown(event) == ("CONN", "→  example.test:8080  (HTTP)")
+    assert activity.shown(event) == ("CONN", "example.test:8080 (HTTP)")
 
 
 @pytest.mark.parametrize("reply", ["success", "negative", "http", "transport", "certificate"])

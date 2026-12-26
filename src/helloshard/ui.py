@@ -3,6 +3,7 @@ from __future__ import annotations
 
 import atexit
 import errno
+import locale
 import signal
 import sys
 import threading
@@ -16,7 +17,7 @@ gi.require_version("Adw", "1")
 from gi.repository import Adw, Gdk, Gio, GLib, Gtk, Pango  # noqa: E402
 
 from helloshard import __version__, APP_ID, i18n, networks, REPOSITORY, skiplist, updates  # noqa: E402
-from helloshard.i18n import _  # noqa: E402
+from helloshard.i18n import _, local, N_, Text  # noqa: E402
 from helloshard.linuxprefs import load_custom_doh_url  # noqa: E402
 from helloshard.linuxproxy import acquire_app_lock  # noqa: E402
 from helloshard.linuxsettings import load_linux_settings  # noqa: E402
@@ -50,11 +51,11 @@ def describe_start_error(exc, port):
     """A start failure in words that say what to do about it."""
     code = getattr(exc, "errno", None)
     if code == errno.EADDRINUSE:
-        return _("Port {port} is already in use. Choose another in Settings.").format(
-            port=port)
+        return Text(N_("Port {port} is already in use. Choose another in Settings."),
+                    port=port)
     if code == errno.EACCES:
-        return _("Port {port} is not allowed. Choose one above 1024 in Settings.").format(
-            port=port)
+        return Text(N_("Port {port} is not allowed. Choose one above 1024 in Settings."),
+                    port=port)
     return str(exc)
 
 
@@ -204,8 +205,11 @@ class Window(ActivityPage, SettingsPage, SkipListGroup, AppsGroup, FindWhatWorks
                 valid, key, mods = Gtk.accelerator_parse(keys[0])
                 if valid:
                     row = Adw.ActionRow(title=title)
-                    row.add_suffix(Gtk.Label(label=Gtk.accelerator_get_label(key, mods),
-                                            css_classes=["numeric"]))
+                    keys = Gtk.accelerator_get_label(key, mods)
+                    row.add_suffix(Gtk.Label(label=keys, css_classes=["numeric"]))
+                    # The row is named by its title alone, which leaves out the keys.
+                    row.reset_relation(Gtk.AccessibleRelation.LABELLED_BY)
+                    name_control(row, f"{title}, {keys}")
                     group.add(row)
         page = Adw.PreferencesPage()
         page.add(group)
@@ -363,7 +367,7 @@ class Window(ActivityPage, SettingsPage, SkipListGroup, AppsGroup, FindWhatWorks
             self._log("start_failed", error=message)
             self._set_state(OFF)
             self.present()        # it may have been starting in the background
-            self._toast(message, seconds=8)
+            self._toast(local(message), seconds=8)
             return
         self.running_with = wanted
         self.restore_failed = False
@@ -505,7 +509,7 @@ class Window(ActivityPage, SettingsPage, SkipListGroup, AppsGroup, FindWhatWorks
         self.stat_uptime.set_label(
             format_uptime(time.monotonic() - (self.proxy.started_at or time.monotonic())))
         self.stat_active.set_label(str(active))
-        self.stat_total.set_label(f"{total:,}")
+        self.stat_total.set_label(locale.format_string("%d", total, grouping=True))
 
     # ── Small actions ────────────────────────────────────────────────────────
     def _toast(self, text, seconds=4):

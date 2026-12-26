@@ -204,14 +204,14 @@ def test_a_name_blocked_by_dns_never_reaches_this_computer(resolvers, monkeypatc
             local.accept()
     events = [log.get() for _ in range(log.qsize())]
     failure = next(e for e in events if e[1].startswith("Could not connect"))
-    assert activity.shown(failure) == ("INFO", "ads.test — blocked by your DNS service")
+    assert activity.shown(failure) == ("INFO", "ads.test: blocked by your DNS service")
     assert not any(e[0] in ("WARNING", "ERROR") for e in events)
 
 
 def test_broken_site_dns_is_explained():
     failure = activity.failed("broken.test", 443, dns._negative_error("broken.test", "servfail"))
     assert activity.shown(failure) == (
-        "WARNING", "broken.test — the site’s DNS records are broken")
+        "WARNING", "broken.test: the site’s DNS records are broken")
 
 
 # ── Connections through a network that is gone ───────────────────────────────

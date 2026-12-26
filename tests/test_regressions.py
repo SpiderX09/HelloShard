@@ -468,6 +468,6 @@ def test_login_recovery_leaves_a_running_app_alone(monkeypatch):
 
 
 def test_ipv6_hosts_get_friendly_log_lines():
-    assert events.shown(events.connect("2001:db8::1", 443)) == ("CONN", "→  [2001:db8::1]")
+    assert events.shown(events.connect("2001:db8::1", 443)) == ("CONN", "[2001:db8::1]")
     assert events.shown(events.failed("2001:db8::1", 443, TimeoutError("timed out"))) == (
-        "ERROR", "Could not reach 2001:db8::1")
+        "ERROR", "2001:db8::1: no answer in time")

@@ -22,6 +22,14 @@ def name_control(widget, name=None):
     return widget
 
 
+def mark_invalid(widget, invalid):
+    """Show that a field needs correcting, to screen readers too."""
+    (widget.add_css_class if invalid else widget.remove_css_class)("error")
+    widget.update_state([Gtk.AccessibleState.INVALID],
+                        [int(Gtk.AccessibleInvalidState.TRUE if invalid
+                             else Gtk.AccessibleInvalidState.FALSE)])     # GTK wants an int
+
+
 def pill(title, **kwargs):
     """A translated action must fit even when another page is visible."""
     label = Gtk.Label(label=title, wrap=True, justify=Gtk.Justification.CENTER,

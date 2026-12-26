@@ -6,6 +6,31 @@ for its history. The Linux application has been rebranded from SNIper to
 HelloShard; saved preferences and proxy recovery files retain their old paths
 to keep existing installations working.
 
+## 2.28.0 — 2026-12-26
+
+### Added
+
+- **Activity in German and Russian.** The list now follows HelloShard's
+  language. **Copy Log**, **Detailed activity** and **Copy diagnostics** stay in
+  English, so bug reports read the same for everyone.
+- **Undo** after **Clear Log**.
+
+### Changed
+
+- **Plainer Activity messages.** Less technical wording, and a connection that
+  fails now says why, such as no answer in time or connection refused.
+- **More consistent translations.** German addresses you the same way
+  everywhere, and Russian uses one word for "method".
+
+### Fixed
+
+- **Find What Works** showed the message about a mistyped site name behind its
+  own window. It is now inside.
+- Screen readers are told when a field needs correcting, and read the keys in
+  **Keyboard Shortcuts**.
+- **Copy Log** and **Clear Log** are off while there is nothing to copy or clear.
+- **Add App…** says so when no app matches the search.
+
 ## 2.27.0 — 2026-12-26
 
 Mostly work inside HelloShard, to make later changes safer. It looks and works

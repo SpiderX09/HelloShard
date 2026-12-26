@@ -17,7 +17,7 @@ from helloshard.linuxprefs import save_custom_doh_url, save_language  # noqa: E4
 from helloshard.linuxsettings import save_linux_settings  # noqa: E402
 from helloshard.settings import (  # noqa: E402
     default_settings, FRAGMENT_MAX, FRAGMENT_MIN, PORT_MAX, PORT_MIN)
-from helloshard.widgets import name_control, ON, pill, Session, STARTING, STOPPING  # noqa: E402
+from helloshard.widgets import mark_invalid, name_control, ON, pill, Session, STARTING, STOPPING  # noqa: E402
 
 
 class SettingsPage:
@@ -364,8 +364,8 @@ class SettingsPage:
         self.set_learned.set_visible(method == shaping.AUTO)
         self._refresh_learned()
         self._apply_skip()
-        for widget in (self.set_url, self.url_note):
-            (widget.add_css_class if error else widget.remove_css_class)("error")
+        mark_invalid(self.set_url, bool(error))
+        (self.url_note.add_css_class if error else self.url_note.remove_css_class)("error")
         (self.url_note.remove_css_class if error
          else self.url_note.add_css_class)("dim-label")
         self.url_note.set_label(

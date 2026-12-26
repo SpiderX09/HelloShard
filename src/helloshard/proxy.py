@@ -21,10 +21,10 @@ from helloshard.config import (
     REPLY_LIMIT, REQUEST_HEADER_TIMEOUT, RETRY_LIMIT, STALL_WAIT, UNACKED_TIMEOUT,
     _HOP_BY_HOP,
 )
-from helloshard import dns, events
+from helloshard import dns, events, shaping
 from helloshard.records import Records
 from helloshard.shaping import (
-    AUTO, METHODS, PIECES, USES_PIECE_SIZE, before_hello, is_client_hello, send_hello,
+    AUTO, PIECES, before_hello, is_client_hello, send_hello,
 )
 
 _POLL_SECONDS = 15.0
@@ -403,11 +403,6 @@ def _first_record_size(data):
     return 5 + int.from_bytes(data[3:5], "big") if len(data) >= 5 else 6
 
 
-def _method_name(method, frag):
-    name = METHODS[method][0]
-    return f"{name} ({frag} B)" if method in USES_PIECE_SIZE else name
-
-
 def _first_to_speak(client, remote, early):
     """'client' or 'remote': which side sends first. TLS clients do; SSH and
     mail servers do."""
@@ -457,8 +452,8 @@ def _automatic(client, remote, host, port, frag, log_q, early, connect, track, m
 
     def moving_on(tried, kind):
         if tried + 1 == index < len(tries):
-            log_q.put(events.make(kind, host=host, method=_method_name(*tries[tried]),
-                                  next=_method_name(*tries[index])))
+            log_q.put(events.make(kind, host=host, method=shaping.name(*tries[tried]),
+                                  next=shaping.name(*tries[index])))
 
     while (now := time.monotonic()) < deadline and (waiting or index < len(tries)):
         if index < len(tries) and now >= next_at:
@@ -492,7 +487,7 @@ def _automatic(client, remote, host, port, frag, log_q, early, connect, track, m
                 reply = b""
             if reply[:1] == b"\x16":
                 method = tries[tried]
-                name = _method_name(*method)
+                name = shaping.name(*method)
                 if known and not tried:
                     log_q.put(events.make("using", host=host, method=name))
 

@@ -16,12 +16,12 @@ from helloshard.doh import close_idle
 from helloshard.dns import (
     clear_caches, is_stranded, secure_dns_counts, secure_dns_failures, secure_dns_works,
     validate_custom_doh_url)
-from helloshard.shaping import describe
 from helloshard.linuxproxy import (
     UnrecordableProxyValue, proxy_enable, proxy_restore, proxy_update_skip,
     recover_orphaned_proxy,
 )
-from helloshard import events, learned, networks, signin, skiplist
+from helloshard import events, learned, networks, shaping, signin, skiplist
+from helloshard.i18n import N_, Text
 
 _TRANSIENT_ERRNO = frozenset(
     getattr(errno, name) for name in (
@@ -256,10 +256,10 @@ class ProxyServer:
                 raise
             self.log_q.put(events.make("started", port=port, fragment=frag,
                                        doh="on" if use_doh else "off",
-                                       dns="secure DNS" if use_doh else "system DNS"))
+                                       dns=Text(N_("Secure DNS") if use_doh
+                                                else N_("System DNS"))))
             self.started_at = time.monotonic()
-            if method:
-                self.log_q.put(events.make("method", method=describe(method, frag)))
+            self.log_q.put(events.make("method", method=shaping.name(method, frag)))
             if old_a:
                 self.log_q.put(events.make("proxy_replaced"))
             if doh_url:

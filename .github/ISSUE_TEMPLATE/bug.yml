@@ -58,7 +58,7 @@ body:
     attributes:
       label: Activity (optional)
       description: |
-        If it helps, copy the lines from the **Activity** page about the problem. **These contain the names of sites you visited.** Copy only the lines you need, and replace any name you do not want to make public.
+        If it helps, copy the lines from the **Activity** page about the problem. Its copy button gives them in English; search first to copy only what matches. **These contain the names of sites you visited.** Copy only the lines you need, and replace any name you do not want to make public.
       render: text
   - type: checkboxes
     id: private

@@ -89,7 +89,7 @@ def test_secure_dns_failures_are_counted_until_one_works(monkeypatch):
 def test_blocked_secure_dns_has_a_friendly_message():
     failure = events.failed("a.example", 443, dns._secure_dns_error("a.example"))
     assert events.shown(failure) == (
-        "WARNING", "a.example — secure DNS unavailable")
+        "WARNING", "a.example: secure DNS is unavailable")
 
 
 def test_versions_are_parsed_strictly():
