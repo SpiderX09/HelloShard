@@ -56,7 +56,7 @@ def resolver(tmp_path, monkeypatch):
                            host_header=name, port=server.server_port, endpoint=profile)
 
         try:
-            query.tls = context
+            query.tls, query.port = context, server.server_port
             yield query, clients
         finally:
             doh.close_idle()
@@ -177,6 +177,42 @@ def test_a_resolver_address_that_never_answers_does_not_use_up_the_time(monkeypa
             for filler in fillers:
                 filler.close()
             doh.close_idle()
+
+
+def test_a_new_network_need_not_name_the_resolver_first(resolver, monkeypatch):
+    """Its DNS can take seconds to answer. The certificate still decides."""
+    query, clients = resolver
+    monkeypatch.setattr(doh, "_verified", {})
+    looked_up, address = [], ["127.0.0.1"]
+
+    def system_dns(host, port, *_args, **_kwargs):
+        looked_up.append(host)
+        return [(socket.AF_INET, socket.SOCK_STREAM, 6, "", (address[0], port))]
+
+    monkeypatch.setattr(socket, "getaddrinfo", system_dns)
+
+    def ask(name="resolver.test"):
+        return doh.get("dns.test", "/q", {}, 3, tls_hostname=name, host_header=name,
+                       port=query.port, endpoint="named")
+
+    try:
+        assert ask() == (200, b"test") and len(looked_up) == 1
+        doh.close_idle()                        # another network
+        assert ask() == (200, b"test") and len(looked_up) == 1
+        # Nobody else can take over that address, and it is then forgotten.
+        doh.close_idle()
+        with pytest.raises(ssl.SSLCertVerificationError):
+            ask("other.test")
+        assert ask() == (200, b"test") and len(looked_up) == 2
+        # Nor is an address kept that stopped answering.
+        doh.close_idle()
+        entry, until = doh._verified[("dns.test", query.port)]
+        doh._verified[("dns.test", query.port)] = (
+            (*entry[:3], ("127.0.0.9", entry[3][1])), until)
+        assert ask() == (200, b"test") and len(looked_up) == 3
+        assert doh._verified[("dns.test", query.port)][0][3][0] == "127.0.0.1"
+    finally:
+        doh.close_idle()
 
 
 @pytest.mark.parametrize("framing", [

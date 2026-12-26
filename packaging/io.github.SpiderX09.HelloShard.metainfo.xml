@@ -93,6 +93,11 @@
     <control>touch</control>
   </supports>
   <releases>
+    <release version="2.28.2" date="2026-12-26">
+      <description>
+        <p>Pages opened during a network switch no longer fail because of an address lookup stuck on the old network, or because the DNS of the new network is slow to answer.</p>
+      </description>
+    </release>
     <release version="2.28.1" date="2026-12-26">
       <description>
         <p>Pages opened just after sleep or a network switch no longer fail because of an interrupted address lookup. Activity and diagnostics describe network problems correctly.</p>

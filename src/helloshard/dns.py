@@ -13,7 +13,7 @@ import threading
 import struct
 import secrets
 from collections import OrderedDict
-from concurrent.futures import Future
+from concurrent.futures import Future, InvalidStateError
 from contextvars import ContextVar
 from urllib.parse import urlsplit
 
@@ -136,6 +136,10 @@ def clear_caches(*, resume_only=False):
         _doh_retry_at.clear()
         _doh_failed_at.clear()
         _doh_failures = 0
+        obsolete = list(_inflight.values())
+        _inflight.clear()
+    for pending in obsolete:
+        _finish(pending, error=_Abandoned("Network changed during DNS lookup"))
 
 
 def _doh_mark(server, ok):
@@ -1000,14 +1004,42 @@ def _check_resume():
 _SETTLE_SECS = 0.1      # before a lookup starts for the third time or more
 
 
+class _Abandoned(OSError):
+    """The network changed while this lookup was running."""
+
+
+def _finish(pending, result=None, error=None):
+    # An abandoned lookup may still end one day; nobody waits for it by then.
+    with contextlib.suppress(InvalidStateError):
+        if error is not None:
+            pending.set_exception(error)
+        else:
+            pending.set_result(result)
+
+
+def _run_lookup(scoped, pending, lookup):
+    _lookup_network.set(scoped[0])
+    result = error = None
+    try:
+        result = lookup()
+    except BaseException as exc:
+        error = exc
+    with _dns_lock:
+        if _inflight.get(scoped) is pending:
+            del _inflight[scoped]
+    _finish(pending, result, error)
+
+
 def _shared(key, lookup):
-    # A new request must never wait for DNS on an obsolete network. Restart
-    # interrupted lookups, sharing work with requests on the new link. The
-    # desktop reports several changes within a second or two after a wake, so
-    # go on for as long as one lookup may take.
+    # Each lookup has a thread of its own, so that nobody waits for one that is
+    # stuck on a network that is gone: clear_caches() abandons those, and they
+    # start again here. The desktop reports one change several times, the last
+    # maybe only once the new network works. So a lookup abandoned after its
+    # time is up still gets one more try.
     deadline = time.monotonic() + RESOLVE_BUDGET
     interrupted = 0
-    while interrupted < 2 or time.monotonic() < deadline:
+    while True:
+        last = interrupted > 1 and time.monotonic() >= deadline
         if interrupted > 1:
             time.sleep(_SETTLE_SECS)
         _check_resume()
@@ -1015,19 +1047,11 @@ def _shared(key, lookup):
             network = _network
             scoped = (network, key)
             pending = _inflight.get(scoped)
-            leader = pending is None
-            if leader:
-                pending = _inflight[scoped] = Future()
-        if leader:
-            token = _lookup_network.set(network)
-            try:
-                pending.set_result(lookup())
-            except BaseException as exc:
-                pending.set_exception(exc)
-            finally:
-                _lookup_network.reset(token)
-                with _dns_lock:
-                    _inflight.pop(scoped, None)
+            if pending is None:
+                pending = Future()
+                threading.Thread(target=_run_lookup, args=(scoped, pending, lookup),
+                                 name="lookup", daemon=True).start()
+                _inflight[scoped] = pending
         try:
             result = pending.result()
         except OSError:
@@ -1038,9 +1062,11 @@ def _shared(key, lookup):
             _check_resume()
             if network == _network:
                 return result
+        if last:
+            raise problems.mark(
+                socket.gaierror(socket.EAI_AGAIN, "Network changed during DNS lookup"),
+                problems.NETWORK_CHANGED)
         interrupted += 1
-    raise problems.mark(socket.gaierror(socket.EAI_AGAIN, "Network changed during DNS lookup"),
-                        problems.NETWORK_CHANGED)
 
 
 def _resolve_name(hostname, use_doh, log_q, custom_doh_url=None,
