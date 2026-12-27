@@ -13,6 +13,8 @@ to keep existing installations working.
   2,000 rows, and the same actions are available from the keyboard.
 - **Copy diagnostics** shows the number of Activity rows stored and whether
   the log is full, without including any of the messages.
+- **Home** pauses updates to the three statistics while the window is hidden.
+  The counters keep running and the latest values appear when you reopen it.
 
 ## 2.29.2 — 2026-12-26
 

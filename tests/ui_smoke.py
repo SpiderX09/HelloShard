@@ -784,9 +784,18 @@ def steps():
     finished, app.finish = [], lambda: finished.append(True)
     w.lookup_action("hide").activate(None)
     assert not w.get_visible() and mode() == "'manual'"
+    # Hidden ticks leave all three labels alone. Mapping must refresh them
+    # synchronously, before another timer tick can mask a stale first frame.
+    stats = (w.stat_uptime, w.stat_active, w.stat_total)
+    for label in stats:
+        label.set_label("stale")
+    w._tick()
+    assert all(label.get_label() == "stale" for label in stats)
     app.activate()
-    yield from until(w.get_visible)
-    assert w.state == ui.ON
+    assert w.get_mapped() and w.state == ui.ON
+    assert all(label.get_label() != "stale" for label in stats)
+    w.stat_active.set_label("stale")
+    yield from until(lambda: w.stat_active.get_label() == str(w.proxy.connections[0]))
     w.lookup_action("hide").activate(None)
     app.lookup_action("proxy").change_state(GLib.Variant("b", False))
     assert not app.lookup_action("proxy").get_enabled()
