@@ -94,12 +94,14 @@ class _ClientGone(Exception):
     """A cancelled CONNECT is not evidence about the site or method."""
 
 
-def _remote_poller(client):
+def _remote_poller(client, hello=False):
     poller = select.poll()
     if client is not None:
-        # A zero mask still reports ERR, HUP and NVAL. Don't request IN
-        # or RDHUP: queued data and a write half-close both allow replies.
-        poller.register(client, 0)
+        # A zero mask still reports ERR, HUP and NVAL. Never IN: queued data
+        # is no goodbye. Before a ClientHello, neither is the end of what the
+        # client sends, as it may still want a reply. After one it is: TLS
+        # needs more from the client, so an ordinary close shows here too.
+        poller.register(client, select.POLLRDHUP if hello else 0)
     return poller
 
 
@@ -112,8 +114,9 @@ def _wait_remote(poller, client, seconds):
 
 
 def connect_remote(host, port, use_doh, log_q, doh_url=None, fallback=False, timeout=None,
-                   private_ok=False, network_dns=None, client=None):
-    """Stagger TCP attempts within one deadline. Only the winner carries data."""
+                   private_ok=False, network_dns=None, client=None, hello=False):
+    """Stagger TCP attempts within one deadline. Only the winner carries data.
+    Gives up when `client` leaves; `hello` says that it sent its ClientHello."""
     # Automatic can retry long after the first connection. Check temporary
     # Wi-Fi sign-in permission for each lookup, including retries.
     if use_doh and network_dns is not None and network_dns():
@@ -132,7 +135,7 @@ def connect_remote(host, port, use_doh, log_q, doh_url=None, fallback=False, tim
     next_try = None
     lookup = None
     active = {}
-    poller = _remote_poller(client)
+    poller = _remote_poller(client, hello)
     error = OSError(f"No reachable address for {host}")
     try:
         while time.monotonic() < deadline:
@@ -469,7 +472,7 @@ def _automatic(client, remote, host, port, frag, log_q, early, connect, track, m
     share = limit / len(tries)
     deadline = time.monotonic() + limit
     waiting = {}                # descriptor: (socket, index of its method)
-    poller = _remote_poller(client)
+    poller = _remote_poller(client, hello=True)
     refusal = None              # the last (socket, reply) that was no handshake
     unreachable = None          # why a further connection could not be opened
     index = attempts = 0
@@ -625,7 +628,8 @@ def handle_connect(client, host, port, use_doh, frag, log_q, doh_url=None, fallb
             def connect(timeout):
                 sock = connect_remote(host, port, use_doh, log_q, doh_url=doh_url,
                                       fallback=fallback, timeout=timeout,
-                                      private_ok=plain, network_dns=network_dns, client=client)
+                                      private_ok=plain, network_dns=network_dns,
+                                      client=client, hello=True)
                 opened.append(sock)
                 return sock
 

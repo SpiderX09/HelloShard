@@ -95,22 +95,7 @@
   <releases>
     <release version="2.33.0" date="2026-12-27">
       <description>
-        <p>Activity uses less memory and CPU in the background. HelloShard keeps recording events and reuses rows to reopen the list quickly after small updates.</p>
-      </description>
-    </release>
-    <release version="2.32.0" date="2026-12-27">
-      <description>
-        <p>Automatic keeps your saved preferences when a retry cannot show which method helped. It still retries on fresh connections.</p>
-      </description>
-    </release>
-    <release version="2.31.0" date="2026-12-27">
-      <description>
-        <p>Automatic stops retrying when an app resets its connection during setup, without marking the site as unreachable.</p>
-      </description>
-    </release>
-    <release version="2.30.0" date="2026-12-26">
-      <description>
-        <p>Activity uses less memory by creating connection menus when you open them. Copy diagnostics shows how many rows are stored and whether the log is full. Home skips statistics updates while the window is hidden and refreshes when you reopen it.</p>
+        <p>HelloShard uses less memory over a long session. Automatic stops as soon as an app gives up on a site, without marking the site as unreachable, and keeps what it has learned when a retry cannot show which method helped. Copy diagnostics shows how full Activity is.</p>
       </description>
     </release>
     <release version="2.29.2" date="2026-12-26">

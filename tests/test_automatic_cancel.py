@@ -1,4 +1,4 @@
-"""A client reset during Automatic must not penalize the next connection."""
+"""An app that leaves during Automatic must not penalize the next connection."""
 import queue
 import select
 import socket
@@ -17,6 +17,14 @@ HOST = "127.0.0.1"
 def _reset(sock):
     sock.setsockopt(socket.SOL_SOCKET, socket.SO_LINGER, struct.pack("ii", 1, 0))
     sock.close()
+
+
+def _close(sock):
+    """The ordinary way to leave, which most apps use."""
+    sock.close()
+
+
+leaving = pytest.mark.parametrize("leave", [_reset, _close])
 
 
 @contextmanager
@@ -56,9 +64,10 @@ def _request(tmp_path):
         assert not [event for event in _messages(log) if event[0] == "ERROR"]
 
 
-def test_reset_stops_silent_attempt(tmp_path):
+@leaving
+def test_leaving_stops_silent_attempt(tmp_path, leave):
     with _request(tmp_path) as (app, first, origin, worker):
-        _reset(app)
+        leave(app)
         worker.join(1)
         assert not worker.is_alive()
         assert first.recv(1) == b""
@@ -67,14 +76,15 @@ def test_reset_stops_silent_attempt(tmp_path):
             origin.accept()
 
 
-def test_reset_closes_all_pending_attempts(tmp_path, monkeypatch):
+@leaving
+def test_leaving_closes_all_pending_attempts(tmp_path, monkeypatch, leave):
     monkeypatch.setattr(proxy, "REPLY_LIMIT", 4)
     with _request(tmp_path) as (app, first, origin, worker):
         second, _ = origin.accept()
         with second:
             second.settimeout(2)
             assert second.recv(4096)
-            _reset(app)
+            leave(app)
             worker.join(1)
             assert not worker.is_alive()
             assert first.recv(1) == b""
@@ -82,13 +92,14 @@ def test_reset_closes_all_pending_attempts(tmp_path, monkeypatch):
                 pass
 
 
-def test_reset_during_retry_lookup(tmp_path, monkeypatch):
+@leaving
+def test_leaving_during_retry_lookup(tmp_path, monkeypatch, leave):
     with _request(tmp_path) as (app, first, origin, worker):
         lookup = proxy.dns.connection_targets
         cancelled = threading.Event()
 
         def cancel(*args, **kwargs):
-            _reset(app)
+            leave(app)
             cancelled.set()
             return lookup(*args, **kwargs)
 
@@ -102,18 +113,42 @@ def test_reset_during_retry_lookup(tmp_path, monkeypatch):
             origin.accept()
 
 
-@pytest.mark.parametrize("half_close", [False, True])
-def test_queued_data_and_half_close_still_allow_replies(tmp_path, half_close):
+def test_queued_data_still_allows_replies(tmp_path):
     with _request(tmp_path) as (app, first, _origin, _worker):
         app.sendall(b"queued")
-        if half_close:
-            app.shutdown(socket.SHUT_WR)
         reply = b"\x16\x03\x03\x00\x01\x02"
         first.sendall(reply)
         with app.makefile("rb") as stream:
             assert stream.read(len(reply)) == reply
+        app.shutdown(socket.SHUT_WR)
         with first.makefile("rb") as stream:
             assert stream.read(6) == b"queued"
+
+
+def test_half_close_before_a_hello_still_allows_replies(tmp_path):
+    """Something other than TLS may finish sending first and then wait."""
+    log = queue.Queue()
+    memory = learned.Learned(tmp_path / "learned.json")
+    with socket.create_server((HOST, 0)) as origin, socket.create_server((HOST, 0)) as local, \
+            socket.create_connection(local.getsockname(), timeout=3) as app:
+        client, _ = local.accept()
+        app.sendall(b"CONNECT 127.0.0.1:%d HTTP/1.1\r\n\r\nhello" % origin.getsockname()[1])
+        app.shutdown(socket.SHUT_WR)
+        worker = threading.Thread(
+            target=proxy.handle_client, args=(client, False, 1, log),
+            kwargs=dict(shape=shaping.AUTO, memory=memory), daemon=True)
+        worker.start()
+        origin.settimeout(3)
+        site, _ = origin.accept()
+        with site:
+            site.settimeout(3)
+            with site.makefile("rb") as stream:
+                assert stream.read() == b"hello"
+            site.sendall(b"answer")
+        with app.makefile("rb") as stream:
+            assert stream.read().endswith(b"\r\n\r\nanswer")
+        worker.join(2)
+        assert not worker.is_alive()
 
 
 def test_reset_during_failed_initial_lookup(tmp_path, monkeypatch):

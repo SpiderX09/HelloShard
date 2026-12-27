@@ -8,35 +8,31 @@ to keep existing installations working.
 
 ## 2.33.0 — 2026-12-27
 
-- **Activity** uses less memory and CPU when hidden. HelloShard keeps
-  recording events and waits until you open Activity to build the list.
-  After a visit, it reuses rows for small updates and defers larger ones.
-  If you scroll back, it keeps tracking your place as new entries arrive.
+This release also contains the work prepared as 2.30.0, 2.31.0 and 2.32.0,
+which were not published separately.
 
-## 2.32.0 — 2026-12-27
+### Fixed
 
-- **Automatic** keeps retrying on fresh connections, but no longer learns or
-  penalizes a method when the first TLS record has no readable site name or
-  the method sends the same writes as another choice. This protects saved
-  preferences and the suggestions other sites inherit from them.
-- Activity reports these retries and handshake failures without naming a
-  method that HelloShard could not distinguish.
+- **HelloShard uses less memory over a long session.** The hidden **Activity**
+  list kept growing while HelloShard ran in the background. The list is now built
+  when you first open Activity, and a connection's menu when you first open it.
+  Everything is still recorded, up to 2,000 rows.
+- **Automatic** stops as soon as the app that asked for a site gives up. It used to
+  go on for up to ten seconds, report that no method gets through, and give
+  that site shorter waits next time.
+- **Automatic** no longer learns or avoids a method when a connection cannot show
+  which method helped, such as one with no readable site name. This protects
+  what it remembers for other sites. Activity reports such a retry or
+  failure without naming a method.
 
-## 2.31.0 — 2026-12-27
+### Changed
 
-- **Automatic** stops trying other methods when an app resets its connection
-  while waiting for a secure handshake. Cancelling a request no longer counts
-  as a site failure or shortens the wait for the next request.
-
-## 2.30.0 — 2026-12-26
-
-- **Activity uses less memory when the log fills up.** HelloShard builds a
-  connection's menu the first time you open it. The log still keeps up to
-  2,000 rows, and the same actions are available from the keyboard.
-- **Copy diagnostics** shows the number of Activity rows stored and whether
-  the log is full, without including any of the messages.
-- **Home** pauses updates to the three statistics while the window is hidden.
-  The counters keep running and the latest values appear when you reopen it.
+- **Copy diagnostics** shows how many rows Activity holds and whether it is full,
+  without including any of them.
+- **Home** does not update its statistics while the window is hidden. They are up to date
+  when you open it again.
+- After a busy time in the background, **Activity** may take a moment to appear. If
+  you left it scrolled back, it keeps your place.
 
 ## 2.29.2 — 2026-12-26
 

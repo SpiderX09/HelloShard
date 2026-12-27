@@ -65,7 +65,7 @@ Some sites ask the browser for a second ClientHello, which names the site again.
 
 Sometimes a reply is not the site's: a filter can answer with a certificate of its own, or let the connection begin and cut it at once. Your browser then shows an error, and HelloShard cannot start that connection again on its behalf. It notes that the method led nowhere, says so in Activity, and starts with another one next time, so reload the page. The note lasts ten minutes, or until the network changes, and is never saved. A site whose own certificate is bad causes the same note, which does no harm: your browser still decides whether to trust it.
 
-If an app resets its connection while Automatic is waiting for a handshake, HelloShard stops trying other methods. That cancellation does not count as a site failure. An app that has finished sending can still receive its reply.
+If the app closes its connection while Automatic is still waiting for the site, HelloShard stops trying other methods. That does not count as a failure of the site.
 
 All methods together get ten seconds. When every method was tried and none was answered, HelloShard gives that site only three seconds for the next minute, or until the network changes, so a dead site does not hold up every page that refers to it.
 
@@ -204,6 +204,8 @@ Rules about getting around network filters differ by place and by network. Check
 **A site is still blocked.** Press **Site Still Blocked?** on Home and test the site. With Automatic, HelloShard remembers the method that works; with another method, switch to the one it suggests. Then restart the browser. See the [results guide](#find-what-works) for the next step.
 
 **Pages start to load and then stop.** If Activity says that a connection stopped partway, the site answered but the rest was lost on the way. Your network may be cutting connections off. No method in HelloShard is known to get past that.
+
+**"No method gets through", but only for some sites.** The site may be down, or your DNS service may send it somewhere else. Some services block ads on sites such as YouTube by leading the site through servers in another country. That can be slower, and those servers may refuse some connections, whatever HelloShard does. If you use a custom resolver, turn off its ad blocking for that site and try again after a few minutes.
 
 **Updates do not arrive.** APT does not use GNOME's proxy, so it cannot get HelloShard's updates where GitHub is blocked. Turn the proxy on and send APT through it, using the port from Settings:
 
