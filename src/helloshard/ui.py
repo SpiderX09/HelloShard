@@ -112,6 +112,8 @@ class Window(ActivityPage, SettingsPage, SkipListGroup, AppsGroup, FindWhatWorks
                                  lambda: (self._check_updates(),
                                           GLib.SOURCE_CONTINUE)[1])
         self.connect("close-request", self._on_close_request)
+        # Refresh before the first frame, including after a background start.
+        self.connect("map", lambda *_args: self._update_stats())
 
     # ── Layout ───────────────────────────────────────────────────────────────
     def _build(self):
@@ -508,7 +510,7 @@ class Window(ActivityPage, SettingsPage, SkipListGroup, AppsGroup, FindWhatWorks
         return GLib.SOURCE_CONTINUE
 
     def _update_stats(self):
-        if self.state != ON:
+        if self.state != ON or not self.get_mapped():
             return
         active, total = self.proxy.connections
         self.stat_uptime.set_label(

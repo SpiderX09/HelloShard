@@ -43,6 +43,7 @@ from helloshard.activity import LOG_MAX_ENTRIES  # noqa: E402
 import helloshard.server as server_module  # noqa: E402
 import helloshard.ui as ui  # noqa: E402
 from helloshard.i18n import _  # noqa: E402
+from helloshard.ui_activity import HIDDEN_ROW_BUDGET  # noqa: E402
 from gi.repository import Adw, Gio, GLib, Gtk  # noqa: E402
 
 updates.newer_version = lambda proxy=None: "9.9.9"
@@ -124,6 +125,7 @@ def steps():
     w.lookup_action("page").activate(GLib.Variant("s", "home"))
     assert w.stack.get_visible_child_name() == "home"
 
+    yield from until(lambda: not w.log_pages.get_mapped())
     # Repeats merge across UI ticks and count individually in diagnostics.
     warning = ("WARNING", "Repeated test warning")
     previous = sum(w.problems_seen.values())
@@ -132,6 +134,7 @@ def steps():
             w.proxy.log_q.put(warning)
         w._drain_log()
     assert w.log.get_item(0).count == 1200
+    assert f"Activity rows: {w.log.get_n_items()} / 2,000" in w._diagnostic_report()
     assert sum(w.problems_seen.values()) == previous + 1200
     w.proxy.log_q.put(events.failed("wording.test", 443, TimeoutError("In any wording")))
     w._drain_log()
@@ -146,13 +149,36 @@ def steps():
     while not w.proxy.log_q.empty():
         w._drain_log()
     assert w.log.get_n_items() == LOG_MAX_ENTRIES
+    assert w.log_list.get_model() is None
     assert w.problems_seen["activity events omitted"] == 3
     omitted = _("Too much activity to show. Older events left out: {count}").format(count=3)
     assert any(row.text == omitted for row in w.log)
 
+    # Copy diagnostics counts the stored rows even if the filter hides them.
+    w.search.set_text("absent-private-filter.test")
+    w.problems.set_active(True)
+    assert w.log_view.get_n_items() == 0
+    reports = []
+    w.get_clipboard = lambda: type("Clipboard", (), {"set": lambda _self, text: reports.append(text)})()
+    w._copy_diagnostics()
+    del w.get_clipboard
+    assert "Activity rows: 2,000 / 2,000" in reports[0]
+    assert "Activity capacity reached: Yes" in reports[0]
+    assert ".test" not in reports[0] and omitted not in reports[0]
+    w.search.set_text("")
+    w.problems.set_active(False)
+
     # The list follows the language. A copied log is English for bug reports.
+    cleared = []
+    w.toasts.add_toast = cleared.append
     w.clear_log.emit("clicked")
+    del w.toasts.add_toast
     assert w.log.get_n_items() == 0
+    empty = w._diagnostic_report()
+    assert "Activity rows: 0 / 2,000" in empty and "Activity capacity reached: No" in empty
+    cleared[0].emit("button-clicked")
+    assert "Activity capacity reached: Yes" in w._diagnostic_report()
+    w.log.remove_all()
     assert not w.copy_log.get_sensitive() and not w.clear_log.get_sensitive()
     w.proxy.log_q.put(events.make("retry", host="words.test",
                                   method=shaping.name(shaping.SPLIT_NAME, 2),
@@ -171,6 +197,63 @@ def steps():
     assert w.clear_log.get_sensitive()
     w.log.remove_all()
 
+    # Keep existing widgets for unchanged Activity and small hidden updates.
+    w.stack.set_visible_child_name("activity")
+    yield from until(w.log_pages.get_mapped)
+    selection = w.log_list.get_model()
+    assert selection is not None
+    w.proxy.log_q.put(events.connect("before-hiding.test", 443))
+    w._drain_log()
+    yield from until(w.log_list.get_mapped)
+    w.stack.set_visible_child_name("settings")
+    yield from until(lambda: not w.log_pages.get_mapped())
+    w.stack.set_visible_child_name("activity")
+    yield from until(w.log_pages.get_mapped)
+    assert w.log_list.get_model() == selection
+    w.set_visible(False)
+    yield from until(lambda: not w.log_pages.get_mapped())
+    w.proxy.log_q.put(events.connect("reopen.test", 443))
+    w._drain_log()
+    assert w.log_list.get_model() == selection
+    assert w.log_view.get_item(0).site == "reopen.test"
+    w.present()
+    yield from until(w.log_list.get_mapped)
+    assert w.log_list.get_model().get_item(0).site == "reopen.test"
+    assert w.log_list.get_model().get_item(1).site == "before-hiding.test"
+
+    # The budget resets per visit and accumulates across drain ticks.
+    w.stack.set_visible_child_name("home")
+    yield from until(lambda: not w.log_pages.get_mapped())
+    for index in range(HIDDEN_ROW_BUDGET):
+        w.proxy.log_q.put(events.connect(f"small{index}.test", 443))
+        w._drain_log()
+    assert w.log_list.get_model() == selection
+    w.proxy.log_q.put(events.connect("over-budget.test", 443))
+    w._drain_log()
+    assert w.log_list.get_model() is None
+    assert w.log_view.get_item(0).site == "over-budget.test"
+    w.stack.set_visible_child_name("activity")
+    yield from until(w.log_list.get_mapped)
+    assert w.log_list.get_model().get_item(0).site == "over-budget.test"
+
+    # Keep GTK tracking the reader's position while new rows arrive.
+    for index in range(100):
+        w.proxy.log_q.put(events.connect(f"older{index}.test", 443))
+    w._drain_log()
+    adjustment = w.log_list.get_vadjustment()
+    yield from until(lambda: adjustment.get_upper() > adjustment.get_page_size() > 0)
+    adjustment.set_value(adjustment.get_upper() / 2)
+    selection = w.log_list.get_model()
+    w.stack.set_visible_child_name("home")
+    yield from until(lambda: not w.log_pages.get_mapped())
+    w.proxy.log_q.put(events.connect("while-scrolled.test", 443))
+    w._drain_log()
+    assert w.log_list.get_model() == selection
+    w.stack.set_visible_child_name("activity")
+    yield from until(w.log_list.get_mapped)
+    assert adjustment.get_value() > 0
+    w.log.remove_all()
+
     # A row with a menu is taller than its text; the icon and time stay level.
     w.proxy.log_q.put(events.connect("level.test", 443))
     w._drain_log()
@@ -180,12 +263,53 @@ def steps():
                      and label.get_height() > 0)
     row = find_widget(w.log_pages, Gtk.Label, site).get_parent()
     assert row.more.get_visible()
+    # A site has a named, focusable button before it has a menu. Keyboard
+    # activation must create the same actions as opening the popup directly.
+    more = row.more
+    assert more.get_popover() is None and more.get_menu_model() is None
+    assert Gtk.test_accessible_has_property(more, Gtk.AccessibleProperty.LABEL)
+    assert more.grab_focus()
+    more.activate()
+    yield from until(lambda: more.get_popover() and more.get_popover().get_mapped())
+
+    def menu_actions(button):
+        menu = button.get_menu_model()
+        return [(menu.get_item_attribute_value(i, "action", None).unpack(),
+                 menu.get_item_attribute_value(i, "target", None).unpack())
+                for i in range(menu.get_n_items())]
+
+    assert menu_actions(more) == [("win.test-site", "level.test"),
+                                  ("win.skip-site", "level.test")]
+    original = more.get_popover()
+    more.popdown()
+    yield from until(lambda: not original.get_mapped())
+    more.popup()
+    yield from until(original.get_mapped)
+    assert more.get_popover() == original
+    more.popdown()
+    yield from until(lambda: not original.get_mapped())
     middles = []
     for part in (row.icon, row.text, row.time):
         found, bounds = part.compute_bounds(row)
         assert found
         middles.append(bounds.get_y() + bounds.get_height() / 2)
     assert max(middles) - min(middles) <= 2, middles
+    # Discard the menu when GTK releases the row, even while it is open.
+    more.popup()
+    yield from until(original.get_mapped)
+    w.log.remove_all()
+    yield from until(lambda: more.get_popover() is None and not original.get_mapped())
+    w.proxy.log_q.put(events.connect("2001:db8::5", 443))
+    w._drain_log()
+    text = w.log.get_item(0).text
+    yield from until(lambda: (label := find_widget(w.log_pages, Gtk.Label, text))
+                     and label.get_mapped())
+    button = find_widget(w.log_pages, Gtk.Label, text).get_parent().more
+    assert button.get_menu_model() is None
+    button.popup()
+    yield from until(lambda: button.get_popover() and button.get_popover().get_mapped())
+    assert menu_actions(button) == [("win.skip-site", "2001:db8::5")]
+    button.popdown()
     w.stack.set_visible_child_name("home")
     w.log.remove_all()
 
@@ -716,19 +840,30 @@ def steps():
             "()")
     yield from until(lambda: w.state == ui.ON)
     assert app.lookup_action("proxy").get_state().get_boolean()
-    # Turned off while hidden: the app quits, as nothing is left to show.
-    finished, app.finish = [], lambda: finished.append(True)
     w.lookup_action("hide").activate(None)
     assert not w.get_visible() and mode() == "'manual'"
+    # Hidden ticks leave all three labels alone. Mapping must refresh them
+    # synchronously, before another timer tick can mask a stale first frame.
+    stats = (w.stat_uptime, w.stat_active, w.stat_total)
+    for label in stats:
+        label.set_label("stale")
+    w._tick()
+    assert all(label.get_label() == "stale" for label in stats)
     app.activate()
-    yield from until(w.get_visible)
-    assert w.state == ui.ON
+    assert w.get_mapped() and w.state == ui.ON
+    assert all(label.get_label() != "stale" for label in stats)
+    w.stat_active.set_label("stale")
+    yield from until(lambda: w.stat_active.get_label() == str(w.proxy.connections[0]))
     w.lookup_action("hide").activate(None)
-    app.lookup_action("proxy").change_state(GLib.Variant("b", False))
-    assert not app.lookup_action("proxy").get_enabled()
-    yield from until(lambda: finished)
-    assert app.lookup_action("proxy").get_enabled()
-    del app.finish
+    # Turned off while hidden: the app quits, as nothing is left to show.
+    finished, app.finish = [], lambda: finished.append(True)
+    try:
+        app.lookup_action("proxy").change_state(GLib.Variant("b", False))
+        assert not app.lookup_action("proxy").get_enabled()
+        yield from until(lambda: finished)
+        assert app.lookup_action("proxy").get_enabled()
+    finally:
+        del app.finish
     w.set_visible(True)
     w.lookup_action("toggle").activate(None)
     yield from until(lambda: w.state == ui.ON)

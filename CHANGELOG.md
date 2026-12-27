@@ -6,6 +6,34 @@ for its history. The Linux application has been rebranded from SNIper to
 HelloShard; saved preferences and proxy recovery files retain their old paths
 to keep existing installations working.
 
+## 2.33.0 — 2026-12-27
+
+This release also contains the work prepared as 2.30.0, 2.31.0 and 2.32.0,
+which were not published separately.
+
+### Fixed
+
+- **HelloShard uses less memory over a long session.** The hidden **Activity**
+  list kept growing while HelloShard ran in the background. The list is now built
+  when you first open Activity, and a connection's menu when you first open it.
+  Everything is still recorded, up to 2,000 rows.
+- **Automatic** stops as soon as the app that asked for a site gives up. It used to
+  go on for up to ten seconds, report that no method gets through, and give
+  that site shorter waits next time.
+- **Automatic** no longer learns or avoids a method when a connection cannot show
+  which method helped, such as one with no readable site name. This protects
+  what it remembers for other sites. Activity reports such a retry or
+  failure without naming a method.
+
+### Changed
+
+- **Copy diagnostics** shows how many rows Activity holds and whether it is full,
+  without including any of them.
+- **Home** does not update its statistics while the window is hidden. They are up to date
+  when you open it again.
+- After a busy time in the background, **Activity** may take a moment to appear. If
+  you left it scrolled back, it keeps your place.
+
 ## 2.29.2 — 2026-12-26
 
 ### Fixed

@@ -19,6 +19,10 @@ from helloshard.widgets import name_control, ON  # noqa: E402
 # the newest entries, so a long or busy session stays responsive.
 LOG_DRAIN_PER_TICK = 500
 
+# Small updates cost less than rebuilding GTK's whole row cache on return.
+# Bound the work per hidden interval, even if events arrive one at a time.
+HIDDEN_ROW_BUDGET = 40
+
 _LEVEL_ICONS = {
     "OK": ("object-select-symbolic", "success"),
     "CONN": ("network-transmit-receive-symbolic", "accent"),
@@ -51,10 +55,9 @@ class ActivityPage:
         factory = Gtk.SignalListItemFactory()
         factory.connect("setup", self._setup_log_row)
         factory.connect("bind", self._bind_log_row)
-        listing = Gtk.ListView(model=Gtk.NoSelection(model=self.log_view),
-                               factory=factory, show_separators=True,
-                               css_classes=["card"])
-        listing.update_property([Gtk.AccessibleProperty.LABEL], [_("Activity log")])
+        factory.connect("unbind", self._unbind_log_row)
+        self.log_list = Gtk.ListView(factory=factory, show_separators=True, css_classes=["card"])
+        self.log_list.update_property([Gtk.AccessibleProperty.LABEL], [_("Activity log")])
 
         self.search = Gtk.SearchEntry(placeholder_text=_("Search activity"), hexpand=True)
         name_control(self.search, _("Search activity"))
@@ -75,8 +78,11 @@ class ActivityPage:
         self.log_pages = Gtk.Stack(vexpand=True)
         self.log_pages.add_named(self.log_empty, "empty")
         self.log_pages.add_named(
-            Gtk.ScrolledWindow(child=listing, hscrollbar_policy=Gtk.PolicyType.NEVER),
+            Gtk.ScrolledWindow(child=self.log_list, hscrollbar_policy=Gtk.PolicyType.NEVER),
             "list")
+        self._hidden_rows = 0
+        self.log_pages.connect("map", self._show_log_rows)
+        self.log_pages.connect("unmap", self._hide_log_rows)
         self._update_log_page()
 
         box = Gtk.Box(orientation=Gtk.Orientation.VERTICAL, spacing=12, margin_top=12,
@@ -84,6 +90,16 @@ class ActivityPage:
         box.append(tools)
         box.append(self.log_pages)
         return Adw.Clamp(child=box, maximum_size=760)
+
+    def _hide_log_rows(self, _pages):
+        # Preserve GTK's scroll anchor if the reader left on an older entry.
+        self._hidden_rows = None if self.log_list.get_vadjustment().get_value() > 0 else 0
+
+    def _show_log_rows(self, _pages):
+        if self.log_list.get_model() is None:
+            self.log_list.set_model(Gtk.NoSelection(model=self.log_view))
+        elif self._hidden_rows and self.log_view.get_n_items():
+            self.log_list.scroll_to(0, Gtk.ListScrollFlags.NONE, None)
 
     def _drain_log(self):
         fresh = []
@@ -145,6 +161,11 @@ class ActivityPage:
                     replace = 1
             else:
                 added.append(LogEntry(level, text, english, count, site))
+        if (not self.log_pages.get_mapped() and self._hidden_rows is not None
+                and self.log_list.get_model() is not None):
+            self._hidden_rows += len(added)
+            if self._hidden_rows > HIDDEN_ROW_BUDGET:
+                self.log_list.set_model(None)
         self.log.splice(0, replace, added[::-1])
         excess = self.log.get_n_items() - LOG_MAX_ENTRIES
         if excess > 0:
@@ -209,15 +230,32 @@ class ActivityPage:
         row.more.set_visible(site is not None)
         if site is not None:
             name_control(row.more, _("More options for {site}").format(site=site))
-            menu = Gio.Menu()
-            if finder.clean_site(site) is not None:
-                item = Gio.MenuItem.new(_("Test {site}").format(site=site), None)
-                item.set_action_and_target_value("win.test-site", GLib.Variant("s", site))
-                menu.append_item(item)
-            item = Gio.MenuItem.new(_("Skip HelloShard for {site}").format(site=site), None)
-            item.set_action_and_target_value("win.skip-site", GLib.Variant("s", site))
+            # Build the menu on first use, keeping just the site as callback data.
+            row.more.set_create_popup_func(ActivityPage._create_site_menu, site)
+
+    @staticmethod
+    def _unbind_log_row(_factory, item):
+        # A recycled button must never act on the previous site.
+        button = item.get_child().more
+        button.set_create_popup_func(None)
+        if button.get_popover() is not None:
+            button.popdown()
+            button.set_menu_model(None)
+
+    @staticmethod
+    def _create_site_menu(button, site):
+        # GTK can call this again each time the same button opens.
+        if button.get_popover() is not None:
+            return
+        menu = Gio.Menu()
+        if finder.clean_site(site) is not None:
+            item = Gio.MenuItem.new(_("Test {site}").format(site=site), None)
+            item.set_action_and_target_value("win.test-site", GLib.Variant("s", site))
             menu.append_item(item)
-            row.more.set_menu_model(menu)
+        item = Gio.MenuItem.new(_("Skip HelloShard for {site}").format(site=site), None)
+        item.set_action_and_target_value("win.skip-site", GLib.Variant("s", site))
+        menu.append_item(item)
+        button.set_menu_model(menu)
 
     def _copy_log(self, *_args):
         """Copy the listed entries, in English like the diagnostics."""
@@ -259,7 +297,7 @@ class ActivityPage:
             len(learned.shared()), matches=matches, pending=session != current,
             active=active, signing_in=self._signing_in, health=self.proxy.health(),
             usage=self.usage, ages={kind: now - at for kind, at in self.problems_at.items()},
-            sites=self.problem_sites)
+            sites=self.problem_sites, activity_rows=self.log.get_n_items())
 
     def _copy_diagnostics(self, *_args):
         self._drain_log()

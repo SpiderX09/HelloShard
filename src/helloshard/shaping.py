@@ -119,28 +119,59 @@ def _records(record, cut):
     return [header + len(p).to_bytes(2, "big") + p for p in parts if p]
 
 
+def _layout(length, sni, method, frag, limit=None):
+    """TLS record boundary and TCP write cuts for a hello with a known name.
+    A limit lets Automatic compare layouts without building the payloads."""
+    start, end = sni
+    middle = (start + end) // 2
+    if method in (SPLIT_NAME, AUTO):
+        return None, tuple(sorted({start + 1, middle} - {length}))
+    if method == RECORDS:
+        return middle, (middle,)
+    size = max(1, frag)
+    if method == RECORDS_PIECES:
+        # The second record adds a five-byte TLS header.
+        return middle, range(size, length + 5, size)[:limit]
+    points = range(size, length, size)[:limit]
+    if start // size == (end - 1) // size:
+        # A large piece would hold the whole name.
+        points = sorted({*points, middle})[:limit]
+    return None, points
+
+
 def plan(record, method, frag):
     """The writes for one complete ClientHello record."""
-    if method == AUTO:
-        # Callers try each real method themselves; on its own, the first.
-        method = SPLIT_NAME
     sni = find_sni(record)
     if sni is None:
         return _pieces(record, frag)
-    start, end = sni
-    middle = (start + end) // 2
-    if method == PIECES:
-        size = max(1, frag)
-        points = list(range(size, len(record), size))
-        if start // size == (end - 1) // size:
-            points.append(middle)       # a large piece would hold the whole name
-        return _cut(record, points)
-    if method == SPLIT_NAME:
-        return _cut(record, (start + 1, middle))
-    split = _records(record, middle)
-    if method == RECORDS:
-        return split
-    return _pieces(b"".join(split), frag)
+    split, points = _layout(len(record), sni, method, frag)
+    if split is not None:
+        records = _records(record, split)
+        if method == RECORDS:
+            return records
+        return _pieces(b"".join(records), frag)
+    return _cut(record, points)
+
+
+def ambiguous_methods(record, tries):
+    """Settings this ClientHello cannot distinguish, even on a fresh socket."""
+    sni = find_sni(record)
+    if sni is None or len(record) != 5 + int.from_bytes(record[3:5], "big"):
+        # The plain pieces fallback isn't evidence for any named method,
+        # even when a saved piece size differs from the current one.
+        return set(tries)
+    seen = {}
+    ambiguous = set()
+    for attempt in tries:
+        split, points = _layout(len(record), sni, *attempt, limit=_FIRST_FLIGHT)
+        # After ten cuts only regular pieces can remain. Their spacing
+        # already determines the size and therefore the rest of the writes.
+        layout = split, tuple(points)
+        if layout in seen:
+            ambiguous.update((seen[layout], attempt))
+        else:
+            seen[layout] = attempt
+    return ambiguous
 
 
 # A new connection may have only this many packets on their way at once (Linux's
