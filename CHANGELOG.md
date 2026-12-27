@@ -6,6 +6,12 @@ for its history. The Linux application has been rebranded from SNIper to
 HelloShard; saved preferences and proxy recovery files retain their old paths
 to keep existing installations working.
 
+## 2.31.0 — 2026-12-27
+
+- **Automatic** stops trying other methods when an app resets its connection
+  while waiting for a secure handshake. Cancelling a request no longer counts
+  as a site failure or shortens the wait for the next request.
+
 ## 2.30.0 — 2026-12-26
 
 - **Activity uses less memory when the log fills up.** HelloShard builds a

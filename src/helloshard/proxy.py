@@ -90,8 +90,29 @@ def _start_ipv6(host, url, log_q, deadline, private_ok):
     return result
 
 
+class _ClientGone(Exception):
+    """A cancelled CONNECT is not evidence about the site or method."""
+
+
+def _remote_poller(client):
+    poller = select.poll()
+    if client is not None:
+        # A zero mask still reports ERR, HUP and NVAL. Don't request IN
+        # or RDHUP: queued data and a write half-close both allow replies.
+        poller.register(client, 0)
+    return poller
+
+
+def _wait_remote(poller, client, seconds):
+    ready = poller.poll(max(0, seconds) * 1000)
+    # Give cancellation priority even when a remote also became ready.
+    if client is not None and any(fd == client.fileno() for fd, _ in ready):
+        raise _ClientGone
+    return ready
+
+
 def connect_remote(host, port, use_doh, log_q, doh_url=None, fallback=False, timeout=None,
-                   private_ok=False, network_dns=None):
+                   private_ok=False, network_dns=None, client=None):
     """Stagger TCP attempts within one deadline. Only the winner carries data."""
     # Automatic can retry long after the first connection. Check temporary
     # Wi-Fi sign-in permission for each lookup, including retries.
@@ -111,7 +132,7 @@ def connect_remote(host, port, use_doh, log_q, doh_url=None, fallback=False, tim
     next_try = None
     lookup = None
     active = {}
-    poller = select.poll()
+    poller = _remote_poller(client)
     error = OSError(f"No reachable address for {host}")
     try:
         while time.monotonic() < deadline:
@@ -133,6 +154,8 @@ def connect_remote(host, port, use_doh, log_q, doh_url=None, fallback=False, tim
                 lookup = None
 
             if pending and (not active or now >= next_try):
+                if client is not None:
+                    _wait_remote(poller, client, 0)  # DNS may have blocked.
                 # Keep the first attempt alive on high-latency networks and
                 # rotate older backups to bound descriptors per client.
                 if len(active) >= _MAX_PENDING_CONNECTS:
@@ -169,7 +192,7 @@ def connect_remote(host, port, use_doh, log_q, doh_url=None, fallback=False, tim
                 wake = min(wake, next_try)
             if lookup:
                 wake = min(wake, now + 0.025)
-            for fd, _events in poller.poll(max(0, wake - time.monotonic()) * 1000):
+            for fd, _events in _wait_remote(poller, client, wake - time.monotonic()):
                 sock = active[fd]
                 code = sock.getsockopt(socket.SOL_SOCKET, socket.SO_ERROR)
                 if not code:
@@ -445,7 +468,7 @@ def _automatic(client, remote, host, port, frag, log_q, early, connect, track, m
     share = limit / len(tries)
     deadline = time.monotonic() + limit
     waiting = {}                # descriptor: (socket, index of its method)
-    poller = select.poll()
+    poller = _remote_poller(client)
     refusal = None              # the last (socket, reply) that was no handshake
     unreachable = None          # why a further connection could not be opened
     index = attempts = 0
@@ -459,15 +482,19 @@ def _automatic(client, remote, host, port, frag, log_q, early, connect, track, m
     while (now := time.monotonic()) < deadline and (waiting or index < len(tries)):
         if index < len(tries) and now >= next_at:
             if index:
+                _wait_remote(poller, client, 0)
                 if waiting and next_at:
                     moving_on(index - 1, "retry")
                 try:
                     remote = connect(min(share, deadline - now))
+                except _ClientGone:
+                    raise
                 except Exception as e:
                     unreachable = e
                     index = len(tries)      # the site itself cannot be reached now
                     continue                # an earlier method may still get its answer
                 track(remote)
+            _wait_remote(poller, client, 0)
             tried, index = index, index + 1
             attempts += 1
             next_at = time.monotonic() + share
@@ -480,7 +507,7 @@ def _automatic(client, remote, host, port, frag, log_q, early, connect, track, m
             waiting[remote.fileno()] = (remote, tried)
             poller.register(remote, select.POLLIN)
         wake = min(deadline, next_at) if index < len(tries) else deadline
-        for fd, _event in poller.poll(max(0, wake - time.monotonic()) * 1000):
+        for fd, _event in _wait_remote(poller, client, wake - time.monotonic()):
             sock, tried = waiting.pop(fd)
             poller.unregister(fd)
             try:
@@ -515,6 +542,7 @@ def _automatic(client, remote, host, port, frag, log_q, early, connect, track, m
             moving_on(tried, "retry_failed")
             if tried + 1 == index:
                 next_at = 0.0               # nothing to wait for
+    _wait_remote(poller, client, 0)
     # Only a site that every method was tried on says something about methods.
     if unreachable is not None:
         _log_failure(log_q, host, port, unreachable)
@@ -538,7 +566,8 @@ def handle_connect(client, host, port, use_doh, frag, log_q, doh_url=None, fallb
     remote = None
     # A site on the skip list that still came here: pass it on unsplit.
     plain = skip is not None and skip(host)
-    if shape == AUTO and not plain:
+    automatic = shape == AUTO and not plain
+    if automatic:
         if memory is None:
             from helloshard.learned import shared
             memory = shared()
@@ -548,8 +577,13 @@ def handle_connect(client, host, port, use_doh, frag, log_q, doh_url=None, fallb
     try:
         try:
             remote = connect_remote(host, port, use_doh, log_q, doh_url=doh_url,
-                                    fallback=fallback, private_ok=plain, network_dns=network_dns)
+                                    fallback=fallback, private_ok=plain, network_dns=network_dns,
+                                    client=client if automatic else None)
+        except _ClientGone:
+            return
         except Exception as e:
+            if automatic and _remote_poller(client).poll(0):
+                return  # The client left during a failed lookup.
             _log_failure(log_q, host, port, e)
             try: client.sendall(_BAD_GATEWAY)
             except OSError: pass
@@ -566,13 +600,13 @@ def handle_connect(client, host, port, use_doh, frag, log_q, doh_url=None, fallb
         def cut_off():
             log_q.put(events.make("cut_off", host=host, size=records.received // 1024))
 
-        if shape == AUTO and not plain:
+        if automatic:
             opened = [remote]
 
             def connect(timeout):
                 sock = connect_remote(host, port, use_doh, log_q, doh_url=doh_url,
                                       fallback=fallback, timeout=timeout,
-                                      private_ok=plain, network_dns=network_dns)
+                                      private_ok=plain, network_dns=network_dns, client=client)
                 opened.append(sock)
                 return sock
 
@@ -581,6 +615,8 @@ def handle_connect(client, host, port, use_doh, frag, log_q, doh_url=None, fallb
                 chosen, start, answered, broke, resend = _automatic(
                     client, remote, host, port, frag, log_q, early, connect,
                     track or (lambda sock: None), memory, records, snapshot)
+            except _ClientGone:
+                return
             finally:
                 for sock in opened:
                     if sock is not chosen:
