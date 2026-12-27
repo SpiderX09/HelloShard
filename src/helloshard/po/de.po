@@ -96,7 +96,7 @@ msgid "The proxy stopped unexpectedly"
 msgstr "Der Proxy wurde unerwartet gestoppt"
 
 #: src/helloshard/events.py:56
-#: src/helloshard/ui.py:499
+#: src/helloshard/ui.py:501
 msgid "Your previous proxy settings were restored."
 msgstr "Ihre vorherigen Proxy-Einstellungen wurden wiederhergestellt."
 
@@ -189,140 +189,160 @@ msgid "{host}: {method} failed, trying {next}"
 msgstr "{host}: „{method}“ hat nicht funktioniert, versuche „{next}“"
 
 #. Keep each {placeholder} exactly as it is.
-#: src/helloshard/events.py:121
+#: src/helloshard/events.py:118
+msgid "{host}: retrying the connection"
+msgstr "{host}: erneuter Verbindungsversuch"
+
+#. Keep each {placeholder} exactly as it is.
+#: src/helloshard/events.py:120
+msgid "{host}: secure handshake failed"
+msgstr "{host}: sicherer Verbindungsaufbau fehlgeschlagen"
+
+#. Keep each {placeholder} exactly as it is.
+#: src/helloshard/events.py:122
+msgid "{host}: time ran out during connection setup"
+msgstr "{host}: Zeitüberschreitung beim Verbindungsaufbau"
+
+#. Keep each {placeholder} exactly as it is.
+#: src/helloshard/events.py:124
+msgid "{host}: secure connection failed after repeated attempts"
+msgstr "{host}: sichere Verbindung nach mehreren Versuchen fehlgeschlagen"
+
+#. Keep each {placeholder} exactly as it is.
+#: src/helloshard/events.py:129
 msgid "{host}: {method} got a reply, but no secure connection. Another method comes first next time."
 msgstr "{host}: „{method}“ bekam eine Antwort, aber keine sichere Verbindung. Beim nächsten Mal kommt zuerst eine andere Methode."
 
 #. Keep each {placeholder} exactly as it is.
-#: src/helloshard/events.py:123
+#: src/helloshard/events.py:131
 msgid "{host}: no method leads to a secure connection"
 msgstr "{host}: keine Methode führt zu einer sicheren Verbindung"
 
 #. Keep each {placeholder} exactly as it is.
-#: src/helloshard/events.py:126
+#: src/helloshard/events.py:134
 msgid "{host}: no method gets through"
 msgstr "{host}: keine Methode kommt durch"
 
 #. Keep each {placeholder} exactly as it is.
-#: src/helloshard/events.py:128
+#: src/helloshard/events.py:136
 msgid "{host}: no answer in time, tried {tried} of {all} methods"
 msgstr "{host}: keine Antwort innerhalb der Zeit, {tried} von {all} Methoden versucht"
 
 #. Keep each {placeholder} exactly as it is.
-#: src/helloshard/events.py:131
+#: src/helloshard/events.py:139
 msgid "{host}: the connection stopped partway, after {size} KB"
 msgstr "{host}: Verbindung mittendrin abgebrochen, nach {size} KB"
 
-#: src/helloshard/events.py:134
+#: src/helloshard/events.py:142
 msgid "An app asked for an address with an invalid port"
 msgstr "Eine App hat eine Adresse mit ungültigem Port angefragt"
 
-#: src/helloshard/events.py:137
+#: src/helloshard/events.py:145
 msgid "Refused a request to HelloShard’s own port"
 msgstr "Anfrage an den eigenen Port von HelloShard abgelehnt"
 
 #. Keep each {placeholder} exactly as it is.
-#: src/helloshard/events.py:140
+#: src/helloshard/events.py:148
 msgid "{host}: could not connect"
 msgstr "{host}: keine Verbindung möglich"
 
 #. Keep each {placeholder} exactly as it is.
-#: src/helloshard/events.py:141
+#: src/helloshard/events.py:149
 msgid "{host}: no answer in time"
 msgstr "{host}: keine rechtzeitige Antwort"
 
 #. Keep each {placeholder} exactly as it is.
-#: src/helloshard/events.py:142
+#: src/helloshard/events.py:150
 msgid "{host}: connection refused"
 msgstr "{host}: Verbindung abgelehnt"
 
 #. Keep each {placeholder} exactly as it is.
-#: src/helloshard/events.py:143
+#: src/helloshard/events.py:151
 msgid "{host}: your network has no route to it"
 msgstr "{host}: Ihr Netzwerk hat keine Route dorthin"
 
 #. Keep each {placeholder} exactly as it is.
-#: src/helloshard/events.py:145
+#: src/helloshard/events.py:153
 msgid "{host}: the address could not be looked up"
 msgstr "{host}: Adresse konnte nicht nachgeschlagen werden"
 
 #. Keep each {placeholder} exactly as it is.
-#: src/helloshard/events.py:147
+#: src/helloshard/events.py:155
 msgid "{host}: this site does not exist"
 msgstr "{host}: diese Website existiert nicht"
 
 #. Keep each {placeholder} exactly as it is.
-#: src/helloshard/events.py:149
+#: src/helloshard/events.py:157
 msgid "{host}: not a valid site name"
 msgstr "{host}: kein gültiger Website-Name"
 
 #. Keep each {placeholder} exactly as it is.
-#: src/helloshard/events.py:152
+#: src/helloshard/events.py:160
 msgid "{host}: this site has no IPv4 or IPv6 address"
 msgstr "{host}: diese Website hat keine IPv4- oder IPv6-Adresse"
 
 #. Keep each {placeholder} exactly as it is.
-#: src/helloshard/events.py:154
+#: src/helloshard/events.py:162
 msgid "{host}: the site’s DNS records are broken"
 msgstr "{host}: die DNS-Einträge der Website sind fehlerhaft"
 
 #. Keep each {placeholder} exactly as it is.
-#: src/helloshard/events.py:155
+#: src/helloshard/events.py:163
 msgid "{host}: secure DNS is unavailable"
 msgstr "{host}: sicheres DNS ist nicht verfügbar"
 
 #. Keep each {placeholder} exactly as it is.
-#: src/helloshard/events.py:157
+#: src/helloshard/events.py:165
 msgid "{host}: no network connection"
 msgstr "{host}: keine Netzwerkverbindung"
 
 #. Keep each {placeholder} exactly as it is.
-#: src/helloshard/events.py:160
+#: src/helloshard/events.py:168
 msgid "{host}: not opened, as its name points to this computer or a device on your network"
 msgstr "{host}: nicht geöffnet, da der Name auf diesen Computer oder ein Gerät in Ihrem Netzwerk verweist"
 
 #. Keep each {placeholder} exactly as it is.
-#: src/helloshard/events.py:163
+#: src/helloshard/events.py:171
 msgid "{host}: blocked by your DNS service"
 msgstr "{host}: von Ihrem DNS-Dienst gesperrt"
 
 #. Keep each {placeholder} exactly as it is.
-#: src/helloshard/events.py:169
+#: src/helloshard/events.py:177
 msgid "{host}: a secure DNS server showed a certificate that is not valid. It may have changed, or someone may be intercepting the connection."
 msgstr "{host}: Ein sicherer DNS-Server hat ein ungültiges Zertifikat vorgelegt. Es wurde vielleicht geändert, oder jemand fängt die Verbindung ab."
 
 #. Keep each {placeholder} exactly as it is.
-#: src/helloshard/events.py:174
+#: src/helloshard/events.py:182
 msgid "{host}: secure DNS is unavailable, trying public DNS"
 msgstr "{host}: sicheres DNS ist nicht verfügbar, versuche öffentliches DNS"
 
 #. Keep each {placeholder} exactly as it is.
-#: src/helloshard/events.py:177
+#: src/helloshard/events.py:185
 msgid "{host}: public DNS is unavailable, using system DNS"
 msgstr "{host}: öffentliches DNS ist nicht verfügbar, verwende System-DNS"
 
 #. Keep each {placeholder} exactly as it is.
-#: src/helloshard/events.py:179
+#: src/helloshard/events.py:187
 msgid "{host}: found through public DNS ({ip})"
 msgstr "{host}: über öffentliches DNS gefunden ({ip})"
 
 #. Keep each {placeholder} exactly as it is.
-#: src/helloshard/events.py:181
+#: src/helloshard/events.py:189
 msgid "{host}: found through public DNS over TCP ({ip})"
 msgstr "{host}: über öffentliches DNS per TCP gefunden ({ip})"
 
 #. Keep each {placeholder} exactly as it is.
-#: src/helloshard/events.py:183
+#: src/helloshard/events.py:191
 msgid "{host}: found an IPv6 address ({ip})"
 msgstr "{host}: IPv6-Adresse gefunden ({ip})"
 
 #. Keep each {placeholder} exactly as it is.
-#: src/helloshard/events.py:185
+#: src/helloshard/events.py:193
 msgid "{host}: found an IPv6 address through public DNS ({ip})"
 msgstr "{host}: IPv6-Adresse über öffentliches DNS gefunden ({ip})"
 
 #. Keep each {placeholder} exactly as it is.
-#: src/helloshard/events.py:189
+#: src/helloshard/events.py:197
 msgid "{host}: found an IPv6 address through public DNS over TCP ({ip})"
 msgstr "{host}: IPv6-Adresse über öffentliches DNS per TCP gefunden ({ip})"
 
@@ -401,22 +421,22 @@ msgid "Open HelloShard"
 msgstr "HelloShard öffnen"
 
 #: src/helloshard/shellext.py:21
-#: src/helloshard/ui.py:324
+#: src/helloshard/ui.py:326
 msgid "Proxy is on"
 msgstr "Proxy ist an"
 
 #: src/helloshard/shellext.py:21
-#: src/helloshard/ui.py:322
+#: src/helloshard/ui.py:324
 msgid "Proxy is off"
 msgstr "Proxy ist aus"
 
 #: src/helloshard/shellext.py:22
-#: src/helloshard/ui.py:323
+#: src/helloshard/ui.py:325
 msgid "Starting…"
 msgstr "Wird gestartet …"
 
 #: src/helloshard/shellext.py:22
-#: src/helloshard/ui.py:325
+#: src/helloshard/ui.py:327
 msgid "Stopping…"
 msgstr "Wird gestoppt …"
 
@@ -430,253 +450,253 @@ msgstr "Port {port} wird bereits verwendet. Wählen Sie in den Einstellungen ein
 msgid "Port {port} is not allowed. Choose one above 1024 in Settings."
 msgstr "Port {port} ist nicht erlaubt. Wählen Sie in den Einstellungen einen über 1024."
 
-#: src/helloshard/ui.py:120
-#: src/helloshard/ui.py:200
+#: src/helloshard/ui.py:122
+#: src/helloshard/ui.py:202
 msgid "Home"
 msgstr "Start"
 
-#: src/helloshard/ui.py:121
-#: src/helloshard/ui.py:201
+#: src/helloshard/ui.py:123
+#: src/helloshard/ui.py:203
 msgid "Activity"
 msgstr "Aktivität"
 
-#: src/helloshard/ui.py:122
-#: src/helloshard/ui.py:202
+#: src/helloshard/ui.py:124
+#: src/helloshard/ui.py:204
 msgid "Settings"
 msgstr "Einstellungen"
 
-#: src/helloshard/ui.py:131
-#: src/helloshard/ui.py:204
+#: src/helloshard/ui.py:133
+#: src/helloshard/ui.py:206
 msgid "Keep Running in Background"
 msgstr "Im Hintergrund weiterlaufen lassen"
 
-#: src/helloshard/ui.py:132
+#: src/helloshard/ui.py:134
 msgid "Sign In to Wi-Fi…"
 msgstr "Beim WLAN anmelden …"
 
-#: src/helloshard/ui.py:133
-#: src/helloshard/ui.py:203
-#: src/helloshard/ui.py:222
+#: src/helloshard/ui.py:135
+#: src/helloshard/ui.py:205
+#: src/helloshard/ui.py:224
 msgid "Keyboard Shortcuts"
 msgstr "Tastenkürzel"
 
-#: src/helloshard/ui.py:134
+#: src/helloshard/ui.py:136
 msgid "About HelloShard"
 msgstr "Info zu HelloShard"
 
-#: src/helloshard/ui.py:135
-#: src/helloshard/ui.py:206
+#: src/helloshard/ui.py:137
+#: src/helloshard/ui.py:208
 msgid "Quit"
 msgstr "Beenden"
 
-#: src/helloshard/ui.py:137
+#: src/helloshard/ui.py:139
 msgid "Main Menu"
 msgstr "Hauptmenü"
 
-#: src/helloshard/ui.py:197
+#: src/helloshard/ui.py:199
 msgid "Turn proxy on or off"
 msgstr "Proxy ein- oder ausschalten"
 
-#: src/helloshard/ui.py:198
+#: src/helloshard/ui.py:200
 #: src/helloshard/ui_activity.py:60
 #: src/helloshard/ui_activity.py:61
 msgid "Search activity"
 msgstr "Aktivität durchsuchen"
 
-#: src/helloshard/ui.py:199
+#: src/helloshard/ui.py:201
 #: src/helloshard/ui_finder.py:145
 msgid "Find What Works"
 msgstr "Herausfinden, was funktioniert"
 
-#: src/helloshard/ui.py:205
+#: src/helloshard/ui.py:207
 msgid "Close window"
 msgstr "Fenster schließen"
 
-#: src/helloshard/ui.py:249
+#: src/helloshard/ui.py:251
 msgid "Uptime"
 msgstr "Laufzeit"
 
-#: src/helloshard/ui.py:250
+#: src/helloshard/ui.py:252
 msgid "Open now"
 msgstr "Gerade offen"
 
-#: src/helloshard/ui.py:251
+#: src/helloshard/ui.py:253
 msgid "Connections"
 msgstr "Verbindungen"
 
-#: src/helloshard/ui.py:256
+#: src/helloshard/ui.py:258
 msgid "Proxy address"
 msgstr "Proxy-Adresse"
 
-#: src/helloshard/ui.py:259
+#: src/helloshard/ui.py:261
 msgid "Copy Address"
 msgstr "Adresse kopieren"
 
-#: src/helloshard/ui.py:262
+#: src/helloshard/ui.py:264
 #: src/helloshard/ui_settings.py:67
 msgid "DNS"
 msgstr "DNS"
 
-#: src/helloshard/ui.py:263
+#: src/helloshard/ui.py:265
 #: src/helloshard/ui_settings.py:35
 msgid "Method"
 msgstr "Methode"
 
-#: src/helloshard/ui.py:267
+#: src/helloshard/ui.py:269
 msgid "Site Still Blocked?"
 msgstr "Website weiterhin gesperrt?"
 
-#: src/helloshard/ui.py:320
+#: src/helloshard/ui.py:322
 msgid "Stop Proxy"
 msgstr "Proxy stoppen"
 
-#: src/helloshard/ui.py:320
+#: src/helloshard/ui.py:322
 msgid "Start Proxy"
 msgstr "Proxy starten"
 
-#: src/helloshard/ui.py:322
+#: src/helloshard/ui.py:324
 msgid "Apps connect directly. Press the button to start."
 msgstr "Apps verbinden sich direkt. Drücken Sie den Knopf, um zu starten."
 
-#: src/helloshard/ui.py:323
+#: src/helloshard/ui.py:325
 msgid "Pointing GNOME at HelloShard"
 msgstr "GNOME wird auf HelloShard umgestellt"
 
-#: src/helloshard/ui.py:324
+#: src/helloshard/ui.py:326
 msgid "Apps that use the system proxy go through HelloShard"
 msgstr "Apps, die den System-Proxy nutzen, laufen über HelloShard"
 
-#: src/helloshard/ui.py:325
+#: src/helloshard/ui.py:327
 msgid "Restoring your proxy settings"
 msgstr "Ihre Proxy-Einstellungen werden wiederhergestellt"
 
-#: src/helloshard/ui.py:353
+#: src/helloshard/ui.py:355
 msgid "Fix the custom resolver URL first"
 msgstr "Korrigieren Sie zuerst die eigene Resolver-URL"
 
-#: src/helloshard/ui.py:422
+#: src/helloshard/ui.py:424
 msgid "Your proxy settings could not be restored, so apps may be offline"
 msgstr "Ihre Proxy-Einstellungen konnten nicht wiederhergestellt werden, daher sind Apps möglicherweise offline"
 
-#: src/helloshard/ui.py:423
+#: src/helloshard/ui.py:425
 msgid "Try Again"
 msgstr "Erneut versuchen"
 
-#: src/helloshard/ui.py:425
+#: src/helloshard/ui.py:427
 msgid "GNOME proxy settings changed"
 msgstr "GNOME-Proxy-Einstellungen geändert"
 
-#: src/helloshard/ui.py:425
+#: src/helloshard/ui.py:427
 msgid "Use HelloShard"
 msgstr "HelloShard verwenden"
 
-#: src/helloshard/ui.py:427
+#: src/helloshard/ui.py:429
 msgid "Secure DNS is off while you sign in to this network"
 msgstr "Sicheres DNS ist aus, während Sie sich bei diesem Netzwerk anmelden"
 
-#: src/helloshard/ui.py:428
+#: src/helloshard/ui.py:430
 msgid "Turn On Now"
 msgstr "Jetzt einschalten"
 
-#: src/helloshard/ui.py:430
+#: src/helloshard/ui.py:432
 #: src/helloshard/ui_network.py:77
 msgid "This network wants you to sign in"
 msgstr "Dieses Netzwerk verlangt eine Anmeldung"
 
-#: src/helloshard/ui.py:430
+#: src/helloshard/ui.py:432
 #: src/helloshard/ui_network.py:81
 msgid "Sign In…"
 msgstr "Anmelden …"
 
-#: src/helloshard/ui.py:435
+#: src/helloshard/ui.py:437
 msgid "Restart the proxy to use your new settings"
 msgstr "Starten Sie den Proxy neu, um Ihre neuen Einstellungen zu verwenden"
 
-#: src/helloshard/ui.py:435
+#: src/helloshard/ui.py:437
 msgid "Restart"
 msgstr "Neu starten"
 
-#: src/helloshard/ui.py:439
+#: src/helloshard/ui.py:441
 msgid "Secure DNS cannot be reached, so sites may not load"
 msgstr "Sicheres DNS ist nicht erreichbar, daher laden Websites möglicherweise nicht"
 
-#: src/helloshard/ui.py:440
+#: src/helloshard/ui.py:442
 msgid "DNS Settings"
 msgstr "DNS-Einstellungen"
 
 #. Keep each {placeholder} exactly as it is.
-#: src/helloshard/ui.py:443
+#: src/helloshard/ui.py:445
 msgid "HelloShard {version} arrives with your next software updates"
 msgstr "HelloShard {version} kommt mit Ihren nächsten Software-Aktualisierungen"
 
-#: src/helloshard/ui.py:444
+#: src/helloshard/ui.py:446
 msgid "What’s New"
 msgstr "Neuigkeiten"
 
 #. Keep each {placeholder} exactly as it is.
-#: src/helloshard/ui.py:447
+#: src/helloshard/ui.py:449
 msgid "HelloShard {version} is available"
 msgstr "HelloShard {version} ist verfügbar"
 
-#: src/helloshard/ui.py:448
+#: src/helloshard/ui.py:450
 msgid "Download"
 msgstr "Herunterladen"
 
-#: src/helloshard/ui.py:477
+#: src/helloshard/ui.py:479
 msgid "Could not check. HelloShard tries again when you turn the proxy on"
 msgstr "Prüfung nicht möglich. HelloShard versucht es erneut, wenn Sie den Proxy einschalten"
 
-#: src/helloshard/ui.py:498
+#: src/helloshard/ui.py:500
 msgid "HelloShard stopped unexpectedly"
 msgstr "HelloShard wurde unerwartet beendet"
 
-#: src/helloshard/ui.py:526
+#: src/helloshard/ui.py:528
 msgid "Address copied"
 msgstr "Adresse kopiert"
 
-#: src/helloshard/ui.py:534
+#: src/helloshard/ui.py:536
 msgid "Stop the proxy and quit?"
 msgstr "Proxy stoppen und beenden?"
 
-#: src/helloshard/ui.py:535
+#: src/helloshard/ui.py:537
 msgid "HelloShard can also keep running without a window. Open it again to get back here."
 msgstr "HelloShard kann auch ohne Fenster weiterlaufen. Öffnen Sie es erneut, um hierher zurückzukehren."
 
-#: src/helloshard/ui.py:537
+#: src/helloshard/ui.py:539
 #: src/helloshard/ui_network.py:97
 msgid "_Cancel"
 msgstr "_Abbrechen"
 
-#: src/helloshard/ui.py:538
+#: src/helloshard/ui.py:540
 msgid "_Keep Running"
 msgstr "_Weiterlaufen lassen"
 
-#: src/helloshard/ui.py:539
+#: src/helloshard/ui.py:541
 msgid "_Stop and Quit"
 msgstr "_Stoppen und beenden"
 
-#: src/helloshard/ui.py:623
+#: src/helloshard/ui.py:625
 msgid "An older HelloShard is still running. Close it, then open this one again."
 msgstr "Ein älteres HelloShard läuft noch. Schließen Sie es und öffnen Sie dieses dann erneut."
 
 #. Keep each {placeholder} exactly as it is.
-#: src/helloshard/ui.py:626
+#: src/helloshard/ui.py:628
 msgid "HelloShard cannot use its data folder: {error}"
 msgstr "HelloShard kann seinen Datenordner nicht verwenden: {error}"
 
-#: src/helloshard/ui.py:710
+#: src/helloshard/ui.py:712
 msgid "Close"
 msgstr "Schließen"
 
-#: src/helloshard/ui.py:714
+#: src/helloshard/ui.py:716
 msgid "HelloShard Can’t Open"
 msgstr "HelloShard kann nicht geöffnet werden"
 
-#: src/helloshard/ui.py:754
+#: src/helloshard/ui.py:756
 msgid "Splits the start of each secure connection so it gets past filters that read website names. Not a VPN: it does not hide your IP address.\n\nBuilt on Reuzola’s SNIper."
 msgstr "Teilt den Anfang jeder sicheren Verbindung auf, damit sie an Filtern vorbeikommt, die Namen von Websites lesen. Kein VPN: Ihre IP-Adresse wird nicht verborgen.\n\nBasiert auf SNIper von Reuzola."
 
-#: src/helloshard/ui.py:759
+#: src/helloshard/ui.py:761
 msgid "translator-credits"
 msgstr ""
 

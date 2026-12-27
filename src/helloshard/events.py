@@ -115,6 +115,14 @@ MESSAGES = {
                      problem=problems.RETRY, menu=True),
     "retry_failed": Message("WARNING", N_("{host}: {method} failed, trying {next}"),
                             problem=problems.RETRY, menu=True),
+    "connection_retry": Message("WARNING", N_("{host}: retrying the connection"),
+                                 problem=problems.CONNECTION_RETRY, menu=True),
+    "handshake_failed": Message("WARNING", N_("{host}: secure handshake failed"),
+                                 problem=problems.HANDSHAKE, menu=True),
+    "attempt_timeout": Message("ERROR", N_("{host}: time ran out during connection setup"),
+                                problem=problems.TIMEOUT, menu=True),
+    "attempts_failed": Message("ERROR", N_("{host}: secure connection failed after repeated attempts"),
+                                problem=problems.HANDSHAKE, menu=True),
     "not_secure": Message(
         "WARNING", "{host}: {method} got a reply, but no secure connection. "
         "Another method comes first next time",

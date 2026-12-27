@@ -6,6 +6,15 @@ for its history. The Linux application has been rebranded from SNIper to
 HelloShard; saved preferences and proxy recovery files retain their old paths
 to keep existing installations working.
 
+## 2.32.0 — 2026-12-27
+
+- **Automatic** keeps retrying on fresh connections, but no longer learns or
+  penalizes a method when the first TLS record has no readable site name or
+  the method sends the same writes as another choice. This protects saved
+  preferences and the suggestions other sites inherit from them.
+- Activity reports these retries and handshake failures without naming a
+  method that HelloShard could not distinguish.
+
 ## 2.31.0 — 2026-12-27
 
 - **Automatic** stops trying other methods when an app resets its connection

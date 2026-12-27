@@ -464,6 +464,7 @@ def _automatic(client, remote, host, port, frag, log_q, early, connect, track, m
     hello, rest = first[:size], first[size:]
     known = memory.get(host) is not None
     tries = memory.order(host, frag)
+    ambiguous = shaping.ambiguous_methods(hello, tries)
     limit = RETRY_LIMIT if memory.failed_lately(host) else REPLY_LIMIT
     share = limit / len(tries)
     deadline = time.monotonic() + limit
@@ -476,6 +477,9 @@ def _automatic(client, remote, host, port, frag, log_q, early, connect, track, m
 
     def moving_on(tried, kind):
         if tried + 1 == index < len(tries):
+            if tries[tried] in ambiguous or tries[index] in ambiguous:
+                log_q.put(events.make("connection_retry", host=host))
+                return
             log_q.put(events.make(kind, host=host, method=shaping.name(*tries[tried]),
                                   next=shaping.name(*tries[index])))
 
@@ -517,14 +521,27 @@ def _automatic(client, remote, host, port, frag, log_q, early, connect, track, m
             if reply[:1] == b"\x16":
                 method = tries[tried]
                 name = shaping.name(*method)
-                if known and not tried:
+                distinct = method not in ambiguous
+                if distinct and known and not tried:
                     log_q.put(events.make("using", host=host, method=name))
 
+                def resend(hello):
+                    nonlocal distinct
+                    if distinct and method in shaping.ambiguous_methods(hello, tries):
+                        distinct = False
+                    send_hello(sock, hello, *method)
+
                 def answered():
-                    if memory.worked(host, *method, snapshot):
+                    if not distinct:
+                        memory.recovered(host, snapshot)
+                    elif memory.worked(host, *method, snapshot):
                         log_q.put(events.make("learned", host=host, method=name))
 
                 def broke():
+                    if not distinct:
+                        if memory.current(snapshot):
+                            log_q.put(events.make("handshake_failed", host=host))
+                        return
                     remaining = memory.rejected(host, *method, snapshot)
                     if remaining is None:
                         return
@@ -535,8 +552,7 @@ def _automatic(client, remote, host, port, frag, log_q, early, connect, track, m
 
                 records.feed(reply)
                 client.sendall(reply)
-                return (sock, None, answered, broke,
-                        lambda hello: send_hello(sock, hello, *method))
+                return sock, None, answered, broke, resend
             if reply:
                 refusal = sock, reply
             moving_on(tried, "retry_failed")
@@ -546,6 +562,9 @@ def _automatic(client, remote, host, port, frag, log_q, early, connect, track, m
     # Only a site that every method was tried on says something about methods.
     if unreachable is not None:
         _log_failure(log_q, host, port, unreachable)
+    elif ambiguous:
+        kind = "attempt_timeout" if attempts < len(tries) else "attempts_failed"
+        log_q.put(events.make(kind, host=host))
     elif attempts < len(tries):
         log_q.put(events.make("no_time", host=host, tried=attempts, all=len(tries)))
     else:

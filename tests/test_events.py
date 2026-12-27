@@ -111,6 +111,18 @@ _SHOWN = {
     "retry_failed": (
         ("WARNING", "site.test: Name split failed, trying Record split"),
         "site.test"),
+    "connection_retry": (
+        ("WARNING", "site.test: retrying the connection"),
+        "site.test"),
+    "handshake_failed": (
+        ("WARNING", "site.test: secure handshake failed"),
+        "site.test"),
+    "attempt_timeout": (
+        ("ERROR", "site.test: time ran out during connection setup"),
+        "site.test"),
+    "attempts_failed": (
+        ("ERROR", "site.test: secure connection failed after repeated attempts"),
+        "site.test"),
     "not_secure": (
         ("WARNING", "site.test: Name split got a reply, but no secure connection. Another method comes first next time."),
         "site.test"),
@@ -260,6 +272,14 @@ _DETAILED = {
         "WARNING", "site.test: Name split got no answer, trying Record split"),
     "retry_failed": (
         "WARNING", "site.test: Name split failed, trying Record split"),
+    "connection_retry": (
+        "WARNING", "site.test: retrying the connection"),
+    "handshake_failed": (
+        "WARNING", "site.test: secure handshake failed"),
+    "attempt_timeout": (
+        "ERROR", "site.test: time ran out during connection setup"),
+    "attempts_failed": (
+        "ERROR", "site.test: secure connection failed after repeated attempts"),
     "not_secure": (
         "WARNING", "site.test: Name split got a reply, but no secure connection. Another method comes first next time"),
     "never_secure": (

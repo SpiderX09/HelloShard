@@ -272,6 +272,13 @@ class Learned:
         self._changed()
         return changed
 
+    def recovered(self, host, snapshot):
+        """A verified connection without evidence for a particular method."""
+        with self._lock:
+            self._here()
+            if snapshot == self._generation:
+                self._failures.pop(host.lower(), None)
+
     def failed(self, host, snapshot=None):
         """Nothing got through to `host` just now."""
         now = time.monotonic()
