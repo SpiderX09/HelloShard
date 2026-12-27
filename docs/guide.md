@@ -21,6 +21,8 @@ Open **Keyboard Shortcuts** in the main menu to see the keys available in the ap
 
 Activity keeps the most recent 2,000 rows in memory. Consecutive identical messages share a row with a repeat count. While the window catches up, another 2,000 groups of messages can wait. If that buffer fills, Activity reports how many older events were omitted. Diagnostics count omitted events separately because the individual details are gone. Connections continue normally.
 
+HelloShard keeps recording events while Activity is hidden. It waits until you first open Activity to build the list on screen. After that, it can update a few rows in the background so the list reopens quickly. After a busy period, the list may take a moment to refresh. If you scroll back to read older entries, HelloShard keeps tracking your place as new entries arrive, as long as the older entries are still in the log.
+
 **Copy diagnostics** reports how many Activity rows are currently stored and whether the log is full. Searches and filters do not affect the count. Clearing the log resets it, and Undo counts restored rows again. The report omits the contents of the rows.
 
 **Copy Log** copies the rows you see, in English whatever language HelloShard uses, so a bug report reads the same for everyone. Search or press **Show Only Problems** first to copy only those rows. **Clear Log** can be undone for a few seconds.
@@ -368,10 +370,10 @@ When you change interface text in the code, run `python3 packaging/translations.
 ## Making a release
 
 1. Set the new version in `src/helloshard/__init__.py`, `packaging/debian/control`, the README's install steps, `CHANGELOG.md` and the releases in `packaging/io.github.SpiderX09.HelloShard.metainfo.xml`.
-2. Once the change is on `main` and its tests pass, push a tag: `git tag v2.32.0 && git push origin v2.32.0`.
+2. Once the change is on `main` and its tests pass, push a tag: `git tag v2.33.0 && git push origin v2.33.0`.
 
 GitHub then tests it, builds the package and the Flatpak, publishes the release and updates the apt repository. The repository lives in a release named `apt`, a prerelease that is never marked latest, because networks that block GitHub Pages usually still allow GitHub release downloads. A copy also goes to GitHub Pages for 2.2.0, which pointed there. The repository is signed with the key in the `APT_SIGNING_KEY` secret. Its public half is `packaging/apt/helloshard-archive-keyring.asc`, which the package installs, and the release fails if the two do not match.
 
-At the end, `packaging/verify-release.sh` checks what was published, the way users get it: the checksums, that the deb and the Flatpak contain the code of the tag, and that apt accepts the signature and gets the same deb from both places. If this last job fails, the release is already public, so look into it at once. To check a release yourself, run `bash packaging/verify-release.sh 2.32.0`.
+At the end, `packaging/verify-release.sh` checks what was published, the way users get it: the checksums, that the deb and the Flatpak contain the code of the tag, and that apt accepts the signature and gets the same deb from both places. If this last job fails, the release is already public, so look into it at once. To check a release yourself, run `bash packaging/verify-release.sh 2.33.0`.
 
 A lost signing key cannot simply be replaced: installed copies trust only the old one. A new key has to ship in a release signed with the old key first.

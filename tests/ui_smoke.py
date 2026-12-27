@@ -43,6 +43,7 @@ from helloshard.activity import LOG_MAX_ENTRIES  # noqa: E402
 import helloshard.server as server_module  # noqa: E402
 import helloshard.ui as ui  # noqa: E402
 from helloshard.i18n import _  # noqa: E402
+from helloshard.ui_activity import HIDDEN_ROW_BUDGET  # noqa: E402
 from gi.repository import Adw, Gio, GLib, Gtk  # noqa: E402
 
 updates.newer_version = lambda proxy=None: "9.9.9"
@@ -124,6 +125,7 @@ def steps():
     w.lookup_action("page").activate(GLib.Variant("s", "home"))
     assert w.stack.get_visible_child_name() == "home"
 
+    yield from until(lambda: not w.log_pages.get_mapped())
     # Repeats merge across UI ticks and count individually in diagnostics.
     warning = ("WARNING", "Repeated test warning")
     previous = sum(w.problems_seen.values())
@@ -147,6 +149,7 @@ def steps():
     while not w.proxy.log_q.empty():
         w._drain_log()
     assert w.log.get_n_items() == LOG_MAX_ENTRIES
+    assert w.log_list.get_model() is None
     assert w.problems_seen["activity events omitted"] == 3
     omitted = _("Too much activity to show. Older events left out: {count}").format(count=3)
     assert any(row.text == omitted for row in w.log)
@@ -192,6 +195,63 @@ def steps():
     assert copied[0].endswith(
         "words.test: Name split got no answer, trying Small pieces (2 B)"), copied
     assert w.clear_log.get_sensitive()
+    w.log.remove_all()
+
+    # Keep existing widgets for unchanged Activity and small hidden updates.
+    w.stack.set_visible_child_name("activity")
+    yield from until(w.log_pages.get_mapped)
+    selection = w.log_list.get_model()
+    assert selection is not None
+    w.proxy.log_q.put(events.connect("before-hiding.test", 443))
+    w._drain_log()
+    yield from until(w.log_list.get_mapped)
+    w.stack.set_visible_child_name("settings")
+    yield from until(lambda: not w.log_pages.get_mapped())
+    w.stack.set_visible_child_name("activity")
+    yield from until(w.log_pages.get_mapped)
+    assert w.log_list.get_model() == selection
+    w.set_visible(False)
+    yield from until(lambda: not w.log_pages.get_mapped())
+    w.proxy.log_q.put(events.connect("reopen.test", 443))
+    w._drain_log()
+    assert w.log_list.get_model() == selection
+    assert w.log_view.get_item(0).site == "reopen.test"
+    w.present()
+    yield from until(w.log_list.get_mapped)
+    assert w.log_list.get_model().get_item(0).site == "reopen.test"
+    assert w.log_list.get_model().get_item(1).site == "before-hiding.test"
+
+    # The budget resets per visit and accumulates across drain ticks.
+    w.stack.set_visible_child_name("home")
+    yield from until(lambda: not w.log_pages.get_mapped())
+    for index in range(HIDDEN_ROW_BUDGET):
+        w.proxy.log_q.put(events.connect(f"small{index}.test", 443))
+        w._drain_log()
+    assert w.log_list.get_model() == selection
+    w.proxy.log_q.put(events.connect("over-budget.test", 443))
+    w._drain_log()
+    assert w.log_list.get_model() is None
+    assert w.log_view.get_item(0).site == "over-budget.test"
+    w.stack.set_visible_child_name("activity")
+    yield from until(w.log_list.get_mapped)
+    assert w.log_list.get_model().get_item(0).site == "over-budget.test"
+
+    # Keep GTK tracking the reader's position while new rows arrive.
+    for index in range(100):
+        w.proxy.log_q.put(events.connect(f"older{index}.test", 443))
+    w._drain_log()
+    adjustment = w.log_list.get_vadjustment()
+    yield from until(lambda: adjustment.get_upper() > adjustment.get_page_size() > 0)
+    adjustment.set_value(adjustment.get_upper() / 2)
+    selection = w.log_list.get_model()
+    w.stack.set_visible_child_name("home")
+    yield from until(lambda: not w.log_pages.get_mapped())
+    w.proxy.log_q.put(events.connect("while-scrolled.test", 443))
+    w._drain_log()
+    assert w.log_list.get_model() == selection
+    w.stack.set_visible_child_name("activity")
+    yield from until(w.log_list.get_mapped)
+    assert adjustment.get_value() > 0
     w.log.remove_all()
 
     # A row with a menu is taller than its text; the icon and time stay level.

@@ -19,6 +19,10 @@ from helloshard.widgets import name_control, ON  # noqa: E402
 # the newest entries, so a long or busy session stays responsive.
 LOG_DRAIN_PER_TICK = 500
 
+# Small updates cost less than rebuilding GTK's whole row cache on return.
+# Bound the work per hidden interval, even if events arrive one at a time.
+HIDDEN_ROW_BUDGET = 40
+
 _LEVEL_ICONS = {
     "OK": ("object-select-symbolic", "success"),
     "CONN": ("network-transmit-receive-symbolic", "accent"),
@@ -52,10 +56,8 @@ class ActivityPage:
         factory.connect("setup", self._setup_log_row)
         factory.connect("bind", self._bind_log_row)
         factory.connect("unbind", self._unbind_log_row)
-        listing = Gtk.ListView(model=Gtk.NoSelection(model=self.log_view),
-                               factory=factory, show_separators=True,
-                               css_classes=["card"])
-        listing.update_property([Gtk.AccessibleProperty.LABEL], [_("Activity log")])
+        self.log_list = Gtk.ListView(factory=factory, show_separators=True, css_classes=["card"])
+        self.log_list.update_property([Gtk.AccessibleProperty.LABEL], [_("Activity log")])
 
         self.search = Gtk.SearchEntry(placeholder_text=_("Search activity"), hexpand=True)
         name_control(self.search, _("Search activity"))
@@ -76,8 +78,11 @@ class ActivityPage:
         self.log_pages = Gtk.Stack(vexpand=True)
         self.log_pages.add_named(self.log_empty, "empty")
         self.log_pages.add_named(
-            Gtk.ScrolledWindow(child=listing, hscrollbar_policy=Gtk.PolicyType.NEVER),
+            Gtk.ScrolledWindow(child=self.log_list, hscrollbar_policy=Gtk.PolicyType.NEVER),
             "list")
+        self._hidden_rows = 0
+        self.log_pages.connect("map", self._show_log_rows)
+        self.log_pages.connect("unmap", self._hide_log_rows)
         self._update_log_page()
 
         box = Gtk.Box(orientation=Gtk.Orientation.VERTICAL, spacing=12, margin_top=12,
@@ -85,6 +90,16 @@ class ActivityPage:
         box.append(tools)
         box.append(self.log_pages)
         return Adw.Clamp(child=box, maximum_size=760)
+
+    def _hide_log_rows(self, _pages):
+        # Preserve GTK's scroll anchor if the reader left on an older entry.
+        self._hidden_rows = None if self.log_list.get_vadjustment().get_value() > 0 else 0
+
+    def _show_log_rows(self, _pages):
+        if self.log_list.get_model() is None:
+            self.log_list.set_model(Gtk.NoSelection(model=self.log_view))
+        elif self._hidden_rows and self.log_view.get_n_items():
+            self.log_list.scroll_to(0, Gtk.ListScrollFlags.NONE, None)
 
     def _drain_log(self):
         fresh = []
@@ -146,6 +161,11 @@ class ActivityPage:
                     replace = 1
             else:
                 added.append(LogEntry(level, text, english, count, site))
+        if (not self.log_pages.get_mapped() and self._hidden_rows is not None
+                and self.log_list.get_model() is not None):
+            self._hidden_rows += len(added)
+            if self._hidden_rows > HIDDEN_ROW_BUDGET:
+                self.log_list.set_model(None)
         self.log.splice(0, replace, added[::-1])
         excess = self.log.get_n_items() - LOG_MAX_ENTRIES
         if excess > 0:
@@ -210,8 +230,7 @@ class ActivityPage:
         row.more.set_visible(site is not None)
         if site is not None:
             name_control(row.more, _("More options for {site}").format(site=site))
-            # GTK binds rows even while Activity is hidden. Build the menu
-            # only on first use, keeping just the site as callback data.
+            # Build the menu on first use, keeping just the site as callback data.
             row.more.set_create_popup_func(ActivityPage._create_site_menu, site)
 
     @staticmethod

@@ -6,6 +6,13 @@ for its history. The Linux application has been rebranded from SNIper to
 HelloShard; saved preferences and proxy recovery files retain their old paths
 to keep existing installations working.
 
+## 2.33.0 — 2026-12-27
+
+- **Activity** uses less memory and CPU when hidden. HelloShard keeps
+  recording events and waits until you open Activity to build the list.
+  After a visit, it reuses rows for small updates and defers larger ones.
+  If you scroll back, it keeps tracking your place as new entries arrive.
+
 ## 2.32.0 — 2026-12-27
 
 - **Automatic** keeps retrying on fresh connections, but no longer learns or

@@ -93,6 +93,11 @@
     <control>touch</control>
   </supports>
   <releases>
+    <release version="2.33.0" date="2026-12-27">
+      <description>
+        <p>Activity uses less memory and CPU in the background. HelloShard keeps recording events and reuses rows to reopen the list quickly after small updates.</p>
+      </description>
+    </release>
     <release version="2.32.0" date="2026-12-27">
       <description>
         <p>Automatic keeps your saved preferences when a retry cannot show which method helped. It still retries on fresh connections.</p>
