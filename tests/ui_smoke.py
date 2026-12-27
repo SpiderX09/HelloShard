@@ -780,8 +780,6 @@ def steps():
             "()")
     yield from until(lambda: w.state == ui.ON)
     assert app.lookup_action("proxy").get_state().get_boolean()
-    # Turned off while hidden: the app quits, as nothing is left to show.
-    finished, app.finish = [], lambda: finished.append(True)
     w.lookup_action("hide").activate(None)
     assert not w.get_visible() and mode() == "'manual'"
     # Hidden ticks leave all three labels alone. Mapping must refresh them
@@ -797,11 +795,15 @@ def steps():
     w.stat_active.set_label("stale")
     yield from until(lambda: w.stat_active.get_label() == str(w.proxy.connections[0]))
     w.lookup_action("hide").activate(None)
-    app.lookup_action("proxy").change_state(GLib.Variant("b", False))
-    assert not app.lookup_action("proxy").get_enabled()
-    yield from until(lambda: finished)
-    assert app.lookup_action("proxy").get_enabled()
-    del app.finish
+    # Turned off while hidden: the app quits, as nothing is left to show.
+    finished, app.finish = [], lambda: finished.append(True)
+    try:
+        app.lookup_action("proxy").change_state(GLib.Variant("b", False))
+        assert not app.lookup_action("proxy").get_enabled()
+        yield from until(lambda: finished)
+        assert app.lookup_action("proxy").get_enabled()
+    finally:
+        del app.finish
     w.set_visible(True)
     w.lookup_action("toggle").activate(None)
     yield from until(lambda: w.state == ui.ON)
