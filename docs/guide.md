@@ -287,6 +287,7 @@ Its settings are in `~/.var/app/io.github.SpiderX09.HelloShard/config/sniper/`, 
 | `src/helloshard/ui_network.py` | Following network changes, Wi-Fi sign-in and GNOME's proxy settings |
 | `src/helloshard/widgets.py` | What these files share |
 | `src/helloshard/app.py` | Startup and command-line options |
+| `src/helloshard/memory.py` | Giving freed memory back to the system |
 | `src/helloshard/server.py` | The listening server and session lifecycle |
 | `src/helloshard/activity.py` | Bounded Activity buffer shared by proxy workers and the window |
 | `src/helloshard/events.py` | Every message Activity can show, marked for translation |

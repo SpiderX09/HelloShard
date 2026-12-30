@@ -6,6 +6,14 @@ for its history. The Linux application has been rebranded from SNIper to
 HelloShard; saved preferences and proxy recovery files retain their old paths
 to keep existing installations working.
 
+## Unreleased
+
+### Fixed
+
+- **HelloShard's memory no longer keeps growing over days of use.** Memory that
+  finished connections had freed stayed reserved inside the process. HelloShard
+  now returns it to the system every five minutes.
+
 ## 2.33.0 — 2026-12-27
 
 This release also contains the work prepared as 2.30.0, 2.31.0 and 2.32.0,

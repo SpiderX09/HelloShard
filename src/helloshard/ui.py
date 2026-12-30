@@ -17,7 +17,8 @@ gi.require_version("Adw", "1")
 from gi.repository import Adw, Gdk, Gio, GLib, Gtk, Pango  # noqa: E402
 
 from helloshard import (  # noqa: E402
-    __version__, APP_ID, diagnostics, i18n, networks, REPOSITORY, skiplist, updates)
+    __version__, APP_ID, diagnostics, i18n, memory, networks, REPOSITORY, skiplist,
+    updates)
 from helloshard.i18n import _, local, N_, Text  # noqa: E402
 from helloshard.linuxprefs import load_custom_doh_url  # noqa: E402
 from helloshard.linuxproxy import acquire_app_lock  # noqa: E402
@@ -111,6 +112,8 @@ class Window(ActivityPage, SettingsPage, SkipListGroup, AppsGroup, FindWhatWorks
         GLib.timeout_add_seconds(UPDATE_CHECK_SECONDS,
                                  lambda: (self._check_updates(),
                                           GLib.SOURCE_CONTINUE)[1])
+        GLib.timeout_add_seconds(memory.GIVE_BACK_SECONDS,
+                                 lambda: (memory.give_back(), GLib.SOURCE_CONTINUE)[1])
         self.connect("close-request", self._on_close_request)
         # Refresh before the first frame, including after a background start.
         self.connect("map", lambda *_args: self._update_stats())
