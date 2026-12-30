@@ -144,7 +144,14 @@ jobs:
           }
           lint manifest flathub/io.github.SpiderX09.HelloShard.yml
           lint manifest packaging/flatpak/io.github.SpiderX09.HelloShard.yml
-          lint appstream packaging/io.github.SpiderX09.HelloShard.metainfo.xml
+          # This one fetches the screenshots from GitHub, whose errors can pass:
+          # a single 503 stopped the release of 2.33.0. A real fault stays.
+          for pause in 15 30 60 none; do
+            lint appstream packaging/io.github.SpiderX09.HelloShard.metainfo.xml && break
+            [ "$pause" != none ] || exit 1
+            echo "Trying again in $pause seconds"
+            sleep "$pause"
+          done
           lint builddir build
           lint repo repo
       - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4.6.2
