@@ -6,18 +6,19 @@ for its history. The Linux application has been rebranded from SNIper to
 HelloShard; saved preferences and proxy recovery files retain their old paths
 to keep existing installations working.
 
-## Unreleased
+## 2.33.1 — 2026-12-30
 
 ### Fixed
 
-- **HelloShard's memory no longer keeps growing over days of use.** Memory that
+- **HelloShard holds on to less memory after a long session.** Memory that
   finished connections had freed stayed reserved inside the process. HelloShard
   now returns it to the system every five minutes.
 - **A download no longer hangs for two minutes when a better network comes
   back.** After you plugged in a cable while a phone's hotspot stayed connected,
   what had started over the hotspot waited for replies that could not come. HelloShard
-  now ends such connections at once, so apps can start them again. Changing
-  between cable and Wi-Fi at the same router leaves them open.
+  now ends such connections at once, so apps can start them again. The same goes
+  for connections from before a VPN took over. Changing between cable and Wi-Fi
+  at the same router leaves them open.
 
 ## 2.33.0 — 2026-12-27
 
