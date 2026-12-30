@@ -37,8 +37,8 @@ with open(os.path.join(_APPS, "smoke-chat.desktop"), "w") as _entry:
                  f"Exec={_HOME}/smoke-chat %U\nIcon=dialog-information\n")
 
 from helloshard import (  # noqa: E402
-    apps, autostart, dns, events, finder, i18n, learned, networks, problems, shaping, signin,
-    skiplist, updates)
+    apps, autostart, dns, events, finder, i18n, learned, memory, networks, problems, shaping,
+    signin, skiplist, updates)
 from helloshard.activity import LOG_MAX_ENTRIES  # noqa: E402
 import helloshard.server as server_module  # noqa: E402
 import helloshard.ui as ui  # noqa: E402
@@ -47,6 +47,9 @@ from helloshard.ui_activity import HIDDEN_ROW_BUDGET  # noqa: E402
 from gi.repository import Adw, Gio, GLib, Gtk  # noqa: E402
 
 updates.newer_version = lambda proxy=None: "9.9.9"
+memory.GIVE_BACK_SECONDS = 1
+_given_back, _give_back = [], memory.give_back
+memory.give_back = lambda: _given_back.append(_give_back())
 app = ui.HelloShardApp()
 failed = True
 
@@ -912,6 +915,7 @@ def steps():
     assert i18n.chosen_language() == ""
     w.show_welcome()
     yield 500
+    assert len(_given_back) > 1, "freed memory is not given back regularly"
 
 
 def run(step=steps()):

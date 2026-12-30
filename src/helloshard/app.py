@@ -3,7 +3,7 @@ from __future__ import annotations
 
 import sys
 
-from helloshard import __version__, autostart
+from helloshard import __version__, autostart, memory
 from helloshard.linuxproxy import acquire_app_lock, recover_orphaned_proxy
 
 
@@ -53,6 +53,7 @@ def main(argv=None):
         if not autostart.is_enabled():
             return _recover()
         background = True
+    memory.limit_pools()
     try:
         from helloshard.ui import HelloShardApp
     except (ImportError, ValueError) as exc:
