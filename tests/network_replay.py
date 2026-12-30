@@ -38,16 +38,29 @@ def ip(*args):
 
 # ── The other side ───────────────────────────────────────────────────────────
 def routers(links):
-    """Answer for the routers, and for a secure DNS server behind them."""
+    """Answer for the routers, and for a secure DNS server behind them. With
+    "whole" among the links, connections to it work over each of them: the home
+    router joins its cable and Wi-Fi, and knows the way back for IPv6."""
+    whole = "whole" in links
+    links = [link for link in links if link != "whole"]
     sys.stdin.readline()                        # the cables are there now
     ip("link", "set", "lo", "up")
     ip("addr", "add", f"{RESOLVER}/32", "dev", "lo")
     ip("-6", "addr", "add", f"{RESOLVER6}/128", "dev", "lo", "nodad")
+    if whole:
+        ip("link", "add", "home", "address", HOME, "type", "bridge")
+        ip("link", "set", "home", "up")
     for link in links:
-        _mac, network, _own, router6, _own6, _metric = LINKS[link]
+        mac, network, _own, router6, own6, _metric = LINKS[link]
         ip("link", "set", f"{link}1", "up")
-        ip("addr", "add", f"{network}.1/24", "dev", f"{link}1")
-        ip("-6", "addr", "add", f"{router6}/64", "dev", f"{link}1", "nodad")
+        port = f"{link}1"
+        if whole and mac == HOME:
+            ip("link", "set", port, "master", "home")
+            port = "home"
+        ip("addr", "replace", f"{network}.1/24", "dev", port)
+        ip("-6", "addr", "replace", f"{router6}/64", "dev", port, "nodad")
+        if whole:
+            ip("-6", "route", "add", f"{own6}/128", "dev", port)
     context = ssl.SSLContext(ssl.PROTOCOL_TLS_SERVER)
     context.load_cert_chain("cert.pem", "key.pem")
     context.set_alpn_protocols(["http/1.1"])
@@ -77,10 +90,11 @@ def answer(context, client):
 
 # ── This computer ────────────────────────────────────────────────────────────
 class Computer:
-    def __init__(self, links, changed=lambda: None):
+    def __init__(self, links, changed=lambda: None, whole=False):
         self.changed = changed
         self.routers = subprocess.Popen(
-            ["unshare", "-n", "--kill-child", sys.executable, __file__, "--routers", *links],
+            ["unshare", "-n", "--kill-child", sys.executable, __file__, "--routers", *links,
+             *(["whole"] if whole else [])],
             stdin=subprocess.PIPE, stdout=subprocess.PIPE, text=True)
         time.sleep(0.5)                         # until it has its namespace
         ip("link", "set", "lo", "up")
@@ -261,6 +275,104 @@ def switching():
     assert results["ok"] > 200, "too few lookups to tell"
 
 
+# ── A better network comes back while the old one stays connected ────────────
+class Tunnel:
+    """An app's connection to a site through HelloShard."""
+
+    def __init__(self, port, address):
+        plain = socket.create_connection(("127.0.0.1", port), timeout=5)
+        plain.sendall(f"CONNECT {address}:443 HTTP/1.1\r\nHost: {address}:443\r\n\r\n".encode())
+        assert b" 200 " in plain.recv(1000), f"no connection to {address}"
+        self.sock = ssl.create_default_context(cafile="cert.pem").wrap_socket(
+            plain, server_hostname="resolver.test")
+        assert self.works()
+
+    def works(self):
+        question = base64.urlsafe_b64encode(b"\0\1\1\0\0\1" + bytes(6) + b"\1a\0\0\1\0\1")
+        try:
+            self.sock.sendall(b"GET /x?dns=" + question + b" HTTP/1.1\r\n\r\n")
+            return b" 200 OK" in self.sock.recv(4000)
+        except OSError:
+            return False
+
+    def ended(self):
+        self.sock.settimeout(2)
+        try:
+            return self.sock.recv(1) == b""
+        except TimeoutError:
+            return False
+        except OSError:
+            return True
+
+
+def returning():
+    """The switch of 2026-12-30: back on the cable, with the phone still there,
+    a download sent its packets into the cable with the phone's address and
+    waited two minutes for answers that could not come."""
+    from helloshard import server
+
+    server.proxy_enable = lambda *_args, **_kwargs: None
+    server.proxy_restore = lambda *_args, **_kwargs: "restored"
+    computer = Computer(("cable", "wifi", "phone"), whole=True)
+    app = server.ProxyServer()
+    app.start(0, 2, True)
+
+    def arrive(link, *steps):
+        for step in (computer.up, *steps):
+            step(link)
+        time.sleep(0.5)
+        app.network_changed()
+        app.network_changed()                   # the desktop repeats itself
+
+    def ended():
+        return app.health()["ended"]
+
+    ipv4, ipv6 = computer.ipv4, computer.ipv6
+    arrive("phone", ipv4, ipv6)
+    old, old6 = Tunnel(app.port, RESOLVER), Tunnel(app.port, f"[{RESOLVER6}]")
+    arrive("cable", ipv4)
+    assert old.ended(), "a connection over the phone waits although the cable took over"
+    assert old6.works(), "IPv6 still goes over the phone, and must go on"
+    assert ended() == 1, f"counted {ended()} connections, not 1"
+    arrive("cable", ipv6)
+    assert old6.ended(), "an IPv6 connection over the phone waits although the cable took over"
+    assert ended() == 2, f"counted {ended()} connections, not 2"
+    assert Tunnel(app.port, RESOLVER).works()
+
+    # The same router by cable and by Wi-Fi: what runs over one goes on.
+    computer.down("phone"), computer.down("cable")
+    arrive("wifi", ipv4, ipv6)
+    before = ended()
+    old, old6 = Tunnel(app.port, RESOLVER), Tunnel(app.port, f"[{RESOLVER6}]")
+    arrive("cable", ipv4, ipv6)
+    assert old.works() and old6.works(), "a cable to the same router ended what still worked"
+    assert ended() == before
+
+    # Rules that keep each address on its own network: the hotspot goes on.
+    computer.down("wifi"), computer.down("cable")
+    arrive("phone", ipv4)
+    before = ended()
+    ruled = Tunnel(app.port, RESOLVER)
+    ip("route", "add", "default", "via", "172.20.10.1", "dev", "phone0", "table", 7)
+    ip("rule", "add", "from", "172.20.10.2", "lookup", 7)
+    arrive("cable", ipv4)
+    assert ruled.works() and ended() == before, "routing rules were not followed"
+    ip("rule", "del", "from", "172.20.10.2", "lookup", 7)
+    app.network_changed()
+    assert ruled.ended(), "without the rule, the connection waits"
+
+    # A VPN that takes everything, with an address that no network goes with.
+    ipv6("cable")
+    old, old6 = Tunnel(app.port, RESOLVER), Tunnel(app.port, f"[{RESOLVER6}]")
+    ip("link", "add", "vpn0", "type", "dummy"), ip("link", "set", "vpn0", "up")
+    ip("addr", "add", "10.8.0.2/32", "dev", "vpn0")
+    ip("route", "add", "default", "dev", "vpn0", "metric", 50)
+    app.network_changed()
+    assert old.ended(), "a connection from before the VPN waits although the VPN took over"
+    assert old6.works(), "the VPN does not take IPv6, which must go on"
+    print("  old connections end when another network takes over, and go on at the same router")
+
+
 # ── Lookups while the network keeps changing ─────────────────────────────────
 def flapping():
     """Lookups cut short must end, not pile up as threads and open files."""
@@ -320,7 +432,8 @@ def flapping():
             time.sleep(0.05)
 
 
-REPLAYS = {"counting": counting, "switching": switching, "flapping": flapping}
+REPLAYS = {"counting": counting, "switching": switching, "returning": returning,
+           "flapping": flapping}
 
 
 def main(source):

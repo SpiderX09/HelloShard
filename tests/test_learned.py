@@ -1,6 +1,7 @@
 """The per-site memory behind the Automatic method."""
 from __future__ import annotations
 
+import errno
 import socket
 import json
 import sys
@@ -292,3 +293,57 @@ def test_the_link_tells_unnamed_networks_apart(tmp_path, monkeypatch):
     own[socket.AF_INET6] = "2001:db8:0:1::5"
     assert networks.links() == (networks.link(), ipv6_only)
     assert networks.current() == ""
+
+
+_ROUTES = "Iface Destination Gateway Flags RefCnt Use Metric Mask MTU Window IRTT\n"
+_NONE = "0" * 32
+
+
+@pytest.mark.parametrize("what, address, leaves_by, expected", [
+    ("still the hotspot", "172.20.10.2", "phone0", False),
+    ("a hotspot, and now the cable", "172.20.10.2", "eth0", True),
+    ("Wi-Fi and cable at one router", "192.168.1.7", "eth0", False),
+    ("Wi-Fi, and now a VPN", "192.168.1.7", "tun0", True),
+    ("an address that no network goes with", "10.8.0.2", "eth0", False),
+    ("something on this computer", "192.168.1.7", "", False),
+    ("no way out for the moment", "172.20.10.2", None, False),
+    ("IPv6 of a hotspot, and now the cable", "2001:db8:2::2", "eth0", True),
+    ("IPv6 Wi-Fi and cable at one router", "2001:db8:1::7", "eth0", False),
+    ("a single IPv6 address, still there", "2001:db8:7::7", "wlan0", False),
+    ("a single IPv6 address, and now the cable", "2001:db8:7::7", "eth0", True),
+])
+def test_a_connection_is_left_behind_when_another_network_takes_over(
+        what, address, leaves_by, expected, monkeypatch, tmp_path):
+    def way_out(own, _peer):
+        assert own == address
+        if leaves_by is None:
+            raise OSError(errno.ENETUNREACH, "Network is unreachable")
+        return leaves_by
+
+    monkeypatch.setattr(networks, "_way_out", way_out)
+    monkeypatch.setattr(networks, "_PROC", tmp_path)
+    (tmp_path / "route").write_text(
+        _ROUTES + "eth0 00000000 0101A8C0 0003 0 0 100 00000000 0 0 0\n"
+        "phone0 00000000 010A14AC 0003 0 0 600 00000000 0 0 0\n"
+        "eth0 0001A8C0 00000000 0001 0 0 100 00FFFFFF 0 0 0\n"
+        "wlan0 0001A8C0 00000000 0001 0 0 600 00FFFFFF 0 0 0\n"
+        "phone0 000A14AC 00000000 0001 0 0 600 F0FFFFFF 0 0 0\n")
+    (tmp_path / "ipv6_route").write_text("".join(
+        f"{prefix} {length} {_NONE} 00 {_NONE} 00000000 1 0 {flags} {interface}\n"
+        for prefix, length, flags, interface in (
+            ("20010db8000100000000000000000000", "40", "00000001", "eth0"),
+            ("20010db8000100000000000000000000", "40", "00000001", "wlan0"),
+            ("20010db8000200000000000000000000", "40", "00000001", "phone0"),
+            ("20010db8000700000000000000000007", "80", "80200001", "wlan0"))))
+    site = "2606:4700::1" if ":" in address else "93.184.216.34"
+    assert networks.left_behind(address, site) is expected, what
+
+
+def test_unreadable_routes_end_no_connection(monkeypatch, tmp_path):
+    monkeypatch.setattr(networks, "_way_out", lambda *_args: "eth0")
+    monkeypatch.setattr(networks, "_PROC", tmp_path)          # nothing there
+    assert not networks.left_behind("172.20.10.2", "93.184.216.34")
+
+
+def test_connections_within_this_computer_are_never_left_behind():
+    assert not networks.left_behind("127.0.0.3", "127.0.0.1")
