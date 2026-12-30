@@ -158,7 +158,7 @@ A public name can also point at your own computer, router or another device on y
 
 When a site has several addresses, HelloShard tries IPv4 first. If the connection fails or takes more than 250 milliseconds, it can try another address, including IPv6 when available. These attempts share a ten-second connection timeout. Only the first successful connection receives the browser’s data. Once a site responds, HelloShard passes its response back to the browser, including any access restrictions.
 
-When the desktop reports a network change or the computer wakes from sleep, HelloShard clears cached DNS answers, resolver failures and IPv4 and IPv6 route information. It closes its secure DNS connections and starts interrupted lookups again at once, without waiting for those stuck on the old network. The first lookup after waking checks for sleep even if the window has not refreshed yet. Automatic ignores late results from the previous connection. When another route becomes available, HelloShard closes connections whose local address is gone so apps can reconnect. Other connections stay open. If the network switch interrupted a download or stream, you may need to retry it in the app. A site that stops acknowledging data is given up after two minutes.
+When the desktop reports a network change or the computer wakes from sleep, HelloShard clears cached DNS answers, resolver failures and IPv4 and IPv6 route information. It closes its secure DNS connections and starts interrupted lookups again at once, without waiting for those stuck on the old network. The first lookup after waking checks for sleep even if the window has not refreshed yet. Automatic ignores late results from the previous connection. When another route becomes available, HelloShard closes connections whose local address is gone, or whose traffic now leaves by another network, so apps can reconnect. That includes a hotspot that stays connected after you plug in a cable, and connections from before a VPN took over. Changing between cable and Wi-Fi at the same router leaves connections open. If the network switch interrupted a download or stream, you may need to retry it in the app. A site that stops acknowledging data is given up after two minutes.
 
 Your network can still see the IP addresses you connect to.
 
@@ -347,6 +347,7 @@ cable, Wi-Fi and a phone's hotspot that caused trouble before, with their real
 timing, in private networks of their own. It also needs `openssl`, and takes
 about half a minute. It checks that diagnostics count only real changes of
 network, that a switch makes no lookup fail or wait for a network that is gone,
+that a connection does not wait for a network that another one has replaced,
 and that lookups do not pile up while the network keeps changing. Add the path
 of another copy's `src` folder to test that version instead.
 

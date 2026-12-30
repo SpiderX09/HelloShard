@@ -13,6 +13,11 @@ to keep existing installations working.
 - **HelloShard's memory no longer keeps growing over days of use.** Memory that
   finished connections had freed stayed reserved inside the process. HelloShard
   now returns it to the system every five minutes.
+- **A download no longer hangs for two minutes when a better network comes
+  back.** After you plugged in a cable while a phone's hotspot stayed connected,
+  what had started over the hotspot waited for replies that could not come. HelloShard
+  now ends such connections at once, so apps can start them again. Changing
+  between cable and Wi-Fi at the same router leaves them open.
 
 ## 2.33.0 — 2026-12-27
 

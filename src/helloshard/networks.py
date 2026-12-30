@@ -1,6 +1,7 @@
 """Tell one network from another, without asking anyone."""
 from __future__ import annotations
 
+import errno
 import ipaddress
 import socket
 import struct
@@ -84,11 +85,76 @@ def ipv6_neighbours():
     """The IPv6 networks this computer is directly on. Devices there have public
     addresses, yet the router's firewall does not stand between them and us."""
     try:
-        return tuple(ipaddress.IPv6Network((bytes.fromhex(r[0]), int(r[1], 16)))
-                     for r in _ipv6_routes()
-                     if r[4] == "0" * 32 and 64 <= int(r[1], 16) < 128)
+        return tuple(network for network, _interface in _ipv6_direct()
+                     if network.prefixlen < 128)
     except (OSError, ValueError, IndexError):
         return ()
+
+
+def left_behind(address, peer):
+    """Whether what a connection from `address`, one of our own, sends to `peer`
+    now leaves by a network that `address` does not belong to. No answer can
+    come back then. Linux picks the way out by destination: with a cable plugged
+    in, connections over a hotspot send into the cable, even though the hotspot
+    is still there. Cable and Wi-Fi at one router are one network. In doubt, no."""
+    if "%" in address:                  # link-local: tied to its interface
+        return False
+    try:
+        interface, own = _way_out(address, peer), _interfaces(address)
+    except (OSError, ValueError, IndexError, struct.error):
+        return False
+    return bool(interface and own) and interface not in own
+
+
+def _way_out(address, peer):
+    """The interface by which a packet from `address` to `peer` would leave now,
+    or "" if it would stay on this computer. Asks the kernel, which also knows
+    of rules that give an address routes of its own. Sends nothing."""
+    family = socket.AF_INET6 if ":" in address else socket.AF_INET
+    to, source = socket.inet_pton(family, peer), socket.inet_pton(family, address)
+    bits = len(to) * 8
+    # From linux/rtnetlink.h: struct rtmsg, then RTA_DST and RTA_SRC.
+    question = struct.pack("=8BI", family, bits, bits, 0, 0, 0, 0, 0, 0)
+    for kind, value in ((1, to), (2, source)):
+        question += struct.pack("=HH", 4 + len(value), kind) + value
+    with socket.socket(socket.AF_NETLINK, socket.SOCK_RAW, socket.NETLINK_ROUTE) as kernel:
+        kernel.settimeout(1)
+        # RTM_GETROUTE, NLM_F_REQUEST
+        kernel.send(struct.pack("=IHHII", 16 + len(question), 26, 1, 1, 0) + question)
+        answer = kernel.recv(8192)
+    size, kind = struct.unpack_from("=IH", answer)
+    if kind != 24:                      # not RTM_NEWROUTE: there is no way
+        raise OSError(errno.ENETUNREACH, "no route")
+    if answer[16 + 7] != 1:             # not RTN_UNICAST
+        return ""
+    at = 16 + 12
+    while at < size:
+        length, kind = struct.unpack_from("=HH", answer, at)
+        if kind == 4:                   # RTA_OIF
+            return socket.if_indextoname(*struct.unpack_from("=I", answer, at + 4))
+        at += max(length + 3 & ~3, 4)
+    raise OSError(errno.ENETUNREACH, "no interface")
+
+
+def _interfaces(address):
+    """The interfaces attached to the network that `address` is from. Empty if
+    that network is not known, as with the single addresses of some VPNs."""
+    if ":" in address:
+        # Our own addresses are listed too, each with its interface.
+        return {interface for network, interface in _ipv6_direct()
+                if ipaddress.ip_address(address) in network}
+    number, = struct.unpack("=I", socket.inet_aton(address))
+    routes = [line.split() for line in
+              (_PROC / "route").read_text(encoding="ascii").splitlines()[1:]]
+    return {r[0] for r in routes if r[2] == "00000000" != r[7]
+            and number & int(r[7], 16) == int(r[1], 16)}
+
+
+def _ipv6_direct():
+    """(network, interface) for each IPv6 network this computer is directly on,
+    down to single addresses."""
+    return [(ipaddress.IPv6Network((bytes.fromhex(r[0]), int(r[1], 16))), r[9])
+            for r in _ipv6_routes() if r[4] == "0" * 32 and int(r[1], 16) >= 64]
 
 
 def _own_address(family, towards):

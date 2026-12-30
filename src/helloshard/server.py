@@ -138,18 +138,19 @@ class _Connections:
             self._hang_up(sock)
 
     def close_stranded(self):
-        """End the connections whose own address this computer no longer has,
-        and return how many there were."""
+        """End the connections whose own address this computer no longer has, or
+        whose network no longer takes what they send, and return how many."""
         with self._lock:
             socks = list(self._sockets)
         stranded = []
         for sock in socks:
             try:
                 address = sock.getsockname()[0]
+                if address and (is_stranded(address)
+                                or networks.left_behind(address, sock.getpeername()[0])):
+                    stranded.append(sock)
             except OSError:
                 continue
-            if address and is_stranded(address):
-                stranded.append(sock)
         # Their handlers can take a while to finish, and the desktop reports one
         # change several times. Each must count only once.
         self.discard(*stranded)
