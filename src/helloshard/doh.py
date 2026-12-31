@@ -10,6 +10,7 @@ import ssl
 import threading
 import time
 import weakref
+from collections import defaultdict, deque
 from concurrent.futures import Future, InvalidStateError
 from concurrent.futures import TimeoutError as FutureTimeout
 from itertools import zip_longest
@@ -33,7 +34,7 @@ _doh_ssl_ctx.minimum_version = ssl.TLSVersion.TLSv1_2
 # Absolute lifetime, even when lookups are continuous. The built-in resolvers
 # keep an idle connection for about a minute or longer.
 _MAX_AGE = 45.0
-_MAX_IDLE = 4      # spare connections kept, for pages that look up many names
+_MAX_IDLE = 12     # spare connections kept, for pages that look up many names
 _MAX_BODY = 65535  # maximum DNS message length
 
 
@@ -189,6 +190,7 @@ class _Connection:
         self.tls = _doh_ssl_ctx.wrap_bio(self.incoming, self.outgoing,
                                          server_hostname=hostname)
         self.timer = None
+        self.used = False         # has served a lookup or been a spare one: may have died
         self.greeting = True      # until the handshake is done
         named = not _is_address(host)
         generation = _generation
@@ -282,11 +284,29 @@ def _read_response(connection):
         return reply.status, body, reusable
 
 
-# Spare connections, newest last. Concurrent lookups never wait for a busy one.
-# Clearing them invalidates outstanding loans across a stop or restart.
+# Spare connections, newest last. Clearing them invalidates outstanding loans
+# across a stop or restart.
 _lock = threading.Lock()
 _idle = []
 _generation = 0
+
+
+# A new connection takes four round trips until its first answer, one in use only
+# what is left of the current one. So a lookup that finds no spare one has one
+# opened, and takes whichever is ready first. By generation and key: the lookups
+# that wait, longest first, and since when connections are being opened for them.
+_waiting = defaultdict(deque)
+_opening = defaultdict(list)
+_SOON = 0.5        # one that takes longer to open may be stuck: do not count on it
+
+
+class _Wait(Future):
+    """A lookup that waits for a connection until `deadline`."""
+
+    def __init__(self, deadline):
+        super().__init__()
+        self.deadline = deadline
+        self.asked = False        # one is being opened on its account
 
 
 def close_idle():
@@ -298,8 +318,10 @@ def close_idle():
         for sock in list(_live):
             with contextlib.suppress(OSError):
                 sock.shutdown(socket.SHUT_RDWR)     # its own thread closes it
-        abandoned = list(_finding.values())
+        abandoned = [*_finding.values(), *(wait for line in _waiting.values() for wait in line)]
         _finding.clear()
+        _waiting.clear()
+        _opening.clear()
         for _key, conn in _idle:
             conn.close()
         _idle.clear()
@@ -330,18 +352,87 @@ def _expire(conn):
 
 
 def _save(key, conn, generation):
+    """Pass on a connection that a lookup is done with."""
     with _lock:
-        left = conn.expires - time.monotonic()
-        if generation != _generation or left <= 0:
-            return False
-        if len(_idle) >= _MAX_IDLE:
-            _idle.pop(0)[1].close()
-        if conn.timer is None:
-            conn.timer = threading.Timer(left, _expire, args=(conn,))
-            conn.timer.daemon = True
-            conn.timer.start()
-        _idle.append((key, conn))
+        conn.used = True
+        return _give(key, conn, generation)
+
+
+def _give(key, conn, generation):
+    """To the lookup that has waited the longest, or keep it. Needs _lock."""
+    left = conn.expires - time.monotonic()
+    if generation != _generation or left <= 0:
+        return False
+    if line := _waiting.get((generation, key)):
+        line.popleft().set_result(conn)
         return True
+    conn.used = True
+    if len(_idle) >= _MAX_IDLE:
+        _idle.pop(0)[1].close()
+    if conn.timer is None:
+        conn.timer = threading.Timer(left, _expire, args=(conn,))
+        conn.timer.daemon = True
+        conn.timer.start()
+    _idle.append((key, conn))
+    return True
+
+
+def _first_ready(key, generation, deadline, where):
+    """A connection that another lookup is done with, or a new one."""
+    place, wait, now = (generation, key), _Wait(deadline), time.monotonic()
+    with _lock:
+        if generation != _generation:
+            raise ConnectionAbortedError("The network changed")
+        _waiting[place].append(wait)
+        # One opened for a lookup that has been served meanwhile will do.
+        wait.asked = sum(now - since < _SOON for since in _opening[place]) < len(_waiting[place])
+        if wait.asked:
+            _opening[place].append(now)
+    if wait.asked:
+        try:
+            threading.Thread(target=_open, args=(place, now, deadline, where),
+                             name="secure DNS connection", daemon=True).start()
+        except RuntimeError:            # no more threads: open it in this one
+            _open(place, now, deadline, where)
+    try:
+        return wait.result(timeout=max(0, deadline - time.monotonic()))
+    except FutureTimeout:
+        with _lock:
+            if not wait.done():
+                with contextlib.suppress(ValueError):   # the network changed just now
+                    _waiting[place].remove(wait)
+                raise TimeoutError("DoH request timed out") from None
+        return wait.result()            # it came at the last moment
+
+
+def _open(place, since, deadline, where):
+    """Open a connection for whoever waits by then. If that fails, so does one
+    lookup that had one opened. One that only counted on it gets its own."""
+    generation, key = place
+    while deadline is not None:
+        conn = error = None
+        try:
+            conn = _Connection(*where, deadline)
+        except Exception as exc:
+            error = exc
+        deadline = None
+        with _lock:
+            kept = False
+            if generation == _generation:
+                _opening[place].remove(since)
+                if conn is not None:
+                    kept = _give(key, conn, generation)
+                elif len(line := _waiting[place]) > len(_opening[place]):
+                    wait = next((wait for wait in line if wait.asked), None)
+                    if wait is not None:
+                        line.remove(wait)
+                        wait.set_exception(error)
+                    else:
+                        line[0].asked, deadline = True, line[0].deadline
+                        since = time.monotonic()
+                        _opening[place].append(since)
+        if conn is not None and not kept:
+            conn.close()
 
 
 def get(server_host, path_with_query, headers, timeout, *, tls_hostname,
@@ -355,15 +446,17 @@ def get(server_host, path_with_query, headers, timeout, *, tls_hostname,
 
     # Include the resolver path and profile, never the queried site.
     key = (endpoint, server_host, port, tls_hostname, host_header)
+    where = (server_host, port, tls_hostname)
     conn, generation = _take(key)
+    if conn is None:
+        conn = _first_ready(key, generation, deadline, where)
     while True:
-        reused = conn is not None
-        if not reused:
-            conn = _Connection(server_host, port, tls_hostname, deadline)
+        reused = conn.used
         try:
             # A kept connection may have died unnoticed: leave time for a new one.
+            now = time.monotonic()
             status, body, reusable = conn.request(
-                request, time.monotonic() + timeout / 2 if reused else deadline)
+                request, now + (deadline - now) / 2 if reused else deadline)
             if reusable and _save(key, conn, generation):
                 conn = None
             return status, body
@@ -374,4 +467,4 @@ def get(server_host, path_with_query, headers, timeout, *, tls_hostname,
         finally:
             if conn is not None:
                 conn.close()
-        conn = None
+        conn = _Connection(*where, deadline)

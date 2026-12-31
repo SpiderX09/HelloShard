@@ -34,13 +34,18 @@ def resolver(tmp_path, monkeypatch):
 
         def do_GET(self):
             clients.append(self.client_address)
+            if self.path == "/hold":
+                query.held.release()
+                query.go.wait(10)
+            elif self.path == "/together":
+                query.together.wait(10)
             self.send_response(200)
             self.send_header("Content-Length", "4")
             if self.path == "/close":
                 self.send_header("Connection", "close")
             self.end_headers()
             self.wfile.write(b"test")
-            if self.path == "/stale":
+            if self.path in ("/stale", query.last):
                 self.close_connection = True
 
         def log_message(self, *args):
@@ -57,6 +62,9 @@ def resolver(tmp_path, monkeypatch):
 
         try:
             query.tls, query.port = context, server.server_port
+            # "/hold" is answered once `go` is set, "/together" once 12 have asked.
+            query.held, query.go = threading.Semaphore(0), threading.Event()
+            query.together, query.last = threading.Barrier(12), None
             yield query, clients
         finally:
             doh.close_idle()
@@ -135,6 +143,204 @@ def test_several_spares_are_kept_but_not_without_limit(resolver):
         query(profile=f"p{number}")
     assert len(doh._idle) == doh._MAX_IDLE
     assert all(conn.sock.fileno() == -1 for conn in kept)
+
+
+@pytest.fixture
+def slow_road(monkeypatch):
+    """New connections to a resolver get no further until `open` is set."""
+    class Road:
+        open, asked, errors, real = threading.Event(), threading.Semaphore(0), [], doh._connect
+        begun = 0
+
+    def connect(*args):
+        Road.begun += 1
+        error = Road.errors.pop(0) if Road.errors else None
+        Road.asked.release()
+        assert Road.open.wait(10)
+        if error:
+            raise error
+        return Road.real(*args)
+
+    def close():
+        Road.open.clear()
+        monkeypatch.setattr(doh, "_connect", connect)
+        monkeypatch.setattr(doh, "_SOON", 60)      # a slow test machine changes nothing
+
+    Road.close = close
+    yield Road
+    Road.open.set()
+
+
+def _until(true):
+    end = time.monotonic() + 5
+    while not true():
+        assert time.monotonic() < end, "waited in vain"
+        time.sleep(0.01)
+
+
+def _busy(pool, query):
+    """Have a lookup use the spare connection until `query.go` is set."""
+    request = pool.submit(query, "/hold")
+    assert query.held.acquire(timeout=5)
+    return request
+
+
+def test_a_waiting_lookup_takes_a_connection_that_another_is_done_with(resolver, slow_road):
+    query, clients = resolver
+    query()
+    slow_road.close()
+    with ThreadPoolExecutor(4) as pool:
+        first = _busy(pool, query)
+        waiting = pool.submit(query)
+        assert slow_road.asked.acquire(timeout=5)       # it opens one of its own
+        query.go.set()
+        assert first.result(5) == waiting.result(5) == (200, b"test")
+        assert len(set(clients)) == 1
+        slow_road.open.set()                            # nobody needs it now: a spare one
+        _until(lambda: len(doh._idle) == 2)
+
+
+def test_no_more_connections_are_opened_than_lookups_wait(resolver, slow_road):
+    query, clients = resolver
+    query()
+    slow_road.close()
+    with ThreadPoolExecutor(4) as pool:
+        first = _busy(pool, query)
+        served = pool.submit(query)
+        assert slow_road.asked.acquire(timeout=5)
+        query.go.set()
+        assert first.result(5) == served.result(5) == (200, b"test")
+        query.go.clear()
+        again = _busy(pool, query)
+        late = pool.submit(query)                       # the one still being opened is for it
+        assert not slow_road.asked.acquire(timeout=0.3)
+        slow_road.open.set()
+        assert late.result(5) == (200, b"test") and not again.done()
+        query.go.set()
+        again.result(5)
+    assert slow_road.begun == 1 and len(set(clients)) == 2
+
+
+def test_a_lookup_that_counted_on_another_ones_connection_gets_its_own_when_that_fails(
+        resolver, slow_road):
+    query, _clients = resolver
+    query()
+    slow_road.close()
+    slow_road.errors.append(ConnectionRefusedError("not this time"))
+    with ThreadPoolExecutor(4) as pool:
+        first = _busy(pool, query)
+        served = pool.submit(query)
+        assert slow_road.asked.acquire(timeout=5)
+        query.go.set()
+        assert first.result(5) == served.result(5) == (200, b"test")
+        query.go.clear()
+        again = _busy(pool, query)
+        late = pool.submit(query)
+        assert not slow_road.asked.acquire(timeout=0.3)
+        slow_road.open.set()                            # which fails
+        assert late.result(5) == (200, b"test") and slow_road.begun == 2
+        query.go.set()
+        again.result(5)
+
+
+def test_a_connection_that_takes_unusually_long_is_not_counted_on(
+        resolver, slow_road, monkeypatch):
+    query, _clients = resolver
+    query()
+    slow_road.close()
+    monkeypatch.setattr(doh, "_SOON", 0.1)
+    with ThreadPoolExecutor(4) as pool:
+        first = _busy(pool, query)
+        served = pool.submit(query)
+        assert slow_road.asked.acquire(timeout=5)       # this one gets stuck
+        query.go.set()
+        assert first.result(5) == served.result(5) == (200, b"test")
+        query.go.clear()
+        again = _busy(pool, query)
+        time.sleep(0.15)
+        late = pool.submit(query)
+        assert slow_road.asked.acquire(timeout=5)
+        slow_road.open.set()
+        assert late.result(5) == (200, b"test")
+        query.go.set()
+        again.result(5)
+
+
+def test_a_connection_passed_on_that_the_server_has_closed_is_replaced(resolver, slow_road):
+    query, clients = resolver
+    query.last = "/hold"                                # closes after this answer, unannounced
+    query()
+    slow_road.close()
+    with ThreadPoolExecutor(4) as pool:
+        first = _busy(pool, query)
+        waiting = pool.submit(query)
+        assert slow_road.asked.acquire(timeout=5)
+        query.go.set()
+        assert first.result(5) == (200, b"test")
+        slow_road.open.set()
+        assert waiting.result(5) == (200, b"test")
+    assert clients[0] == clients[1] != clients[2]
+
+
+def test_each_failed_connection_ends_one_lookup(resolver, slow_road):
+    query, _clients = resolver
+    slow_road.close()
+    slow_road.errors += [ConnectionRefusedError("no"), ssl.SSLCertVerificationError("not him")]
+    with ThreadPoolExecutor(4) as pool:
+        requests = [pool.submit(query) for _ in range(3)]
+        for _ in requests:
+            assert slow_road.asked.acquire(timeout=5)
+        slow_road.open.set()
+        failed = sorted(type(r.exception(5)).__name__ for r in requests)
+    assert failed == ["ConnectionRefusedError", "NoneType", "SSLCertVerificationError"]
+    assert slow_road.begun == 3
+
+
+def test_a_lookup_out_of_time_does_not_take_the_connection_of_the_next(resolver, slow_road):
+    query, clients = resolver
+    slow_road.close()
+    with ThreadPoolExecutor(2) as pool:
+        began = time.monotonic()
+        with pytest.raises(TimeoutError, match="timed out"):
+            doh.get("127.0.0.1", "/q", {}, 0.4, tls_hostname="resolver.test",
+                    host_header="resolver.test", port=query.port, endpoint="one")
+        assert time.monotonic() - began < 2
+        following = pool.submit(query)
+        time.sleep(0.1)
+        slow_road.open.set()
+        assert following.result(5) == (200, b"test")
+    assert len(clients) == 1
+
+
+def test_a_network_change_ends_lookups_that_wait_for_a_connection(resolver, slow_road):
+    query, clients = resolver
+    slow_road.close()
+    with ThreadPoolExecutor(4) as pool:
+        waiting = [pool.submit(query) for _ in range(3)]
+        for _ in waiting:
+            assert slow_road.asked.acquire(timeout=5)
+        began = time.monotonic()
+        doh.close_idle()
+        for request in waiting:
+            with pytest.raises(OSError):
+                request.result(5)
+        assert time.monotonic() - began < 1
+        # What the old network still brings is of no use on the new one.
+        after = pool.submit(query)
+        assert slow_road.asked.acquire(timeout=5)
+        slow_road.open.set()
+        assert after.result(5) == (200, b"test")
+        _until(lambda: len(doh._idle) == 1)
+    assert len(clients) == 1
+
+
+def test_a_page_with_many_names_finds_the_connections_of_the_one_before(resolver):
+    query, clients = resolver
+    with ThreadPoolExecutor(12) as pool:
+        for _page in range(2):
+            pages = [pool.submit(query, "/together") for _ in range(12)]
+            assert all(page.result(10) == (200, b"test") for page in pages)
+    assert len(clients) == 24 and len(set(clients)) == 12
 
 
 def test_a_kept_connection_that_went_silent_leaves_time_for_a_new_one(resolver, monkeypatch):

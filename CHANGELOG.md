@@ -6,6 +6,16 @@ for its history. The Linux application has been rebranded from SNIper to
 HelloShard; saved preferences and proxy recovery files retain their old paths
 to keep existing installations working.
 
+## Unreleased
+
+### Changed
+
+- **Pages that need many new names at once start sooner.** Each secure DNS lookup
+  that found no free connection waited for a new one, which takes four round
+  trips. It now takes a connection that another lookup is done with if that is
+  ready first, and HelloShard keeps up to 12 of them for the next page, not 4.
+  Right after a pause nothing changes.
+
 ## 2.33.1 — 2026-12-31
 
 ### Fixed
