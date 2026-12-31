@@ -34,6 +34,11 @@ jobs:
           flatpak="dist/helloshard-linux_${version}_x86_64.flatpak"
           mv helloshard.flatpak "$flatpak"
           {
+            # Whoever comes here first sees two files and no word about them.
+            printf '\n### Which file?\n\n'
+            printf -- '- **Ubuntu 24.04 or 26.04:** the `.deb` file\n'
+            printf -- '- **Other distributions with GNOME:** the `.flatpak` file\n\n'
+            printf '[How to install it](https://github.com/%s#install)\n' "$GITHUB_REPOSITORY"
             printf '\n### SHA-256\n\n'
             for file in dist/*.deb "$flatpak"; do
               printf -- '- `%s`: `%s`\n' "$(basename "$file")" "$(sha256sum "$file" | cut -d" " -f1)"
