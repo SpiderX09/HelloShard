@@ -269,17 +269,16 @@ def test_a_connection_that_takes_unusually_long_is_not_counted_on(
 def test_a_connection_passed_on_that_the_server_has_closed_is_replaced(resolver, slow_road):
     query, clients = resolver
     query.last = "/hold"                                # closes after this answer, unannounced
-    query()
-    slow_road.close()
     with ThreadPoolExecutor(4) as pool:
-        first = _busy(pool, query)
+        first = _busy(pool, query)                      # on a new one, never a spare one
+        slow_road.close()
         waiting = pool.submit(query)
         assert slow_road.asked.acquire(timeout=5)
         query.go.set()
         assert first.result(5) == (200, b"test")
         slow_road.open.set()
         assert waiting.result(5) == (200, b"test")
-    assert clients[0] == clients[1] != clients[2]
+    assert len(clients) == 2 and clients[0] != clients[1]
 
 
 def test_each_failed_connection_ends_one_lookup(resolver, slow_road):
