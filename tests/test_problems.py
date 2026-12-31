@@ -177,8 +177,51 @@ def test_resources_are_those_of_this_process():
     assert most.startswith("Resources at most: ")
 
 
+def _process(monkeypatch, tmp_path, **sizes):
+    """This process seems to use `sizes`, in MB, as Linux reports them."""
+    status = tmp_path / "status"
+    status.write_text("Name:\tpython3\n" + "".join(
+        f"{name}:\t{round(size * 1024):8} kB\n" for name, size in sizes.items()) + "Threads:\t7\n")
+    monkeypatch.setattr(diagnostics, "Path", lambda _path: status)
+
+
+def test_memory_that_was_swapped_out_still_counts(monkeypatch, tmp_path):
+    """Or a report would show less memory just because it was moved to the disk."""
+    _process(monkeypatch, tmp_path, VmHWM=310, VmRSS=296, VmSwap=0)
+    usage = diagnostics.Usage()
+    assert usage.lines()[0].startswith("Resources: 296 MB memory, 7 threads, ")
+    assert usage.lines()[1].startswith("Resources at most: 310 MB memory, 7 threads, ")
+    _process(monkeypatch, tmp_path, VmHWM=310, VmRSS=296, VmSwap=55)
+    assert usage.lines()[0].startswith("Resources: 351 MB memory (55 MB of it in swap), 7 threads, ")
+    assert usage.lines()[1].startswith("Resources at most: 351 MB memory, 7 threads, ")
+    _process(monkeypatch, tmp_path, VmHWM=310, VmRSS=200, VmSwap=60)
+    assert usage.lines()[0].startswith("Resources: 260 MB memory (60 MB of it in swap), ")
+    assert usage.lines()[1].startswith("Resources at most: 351 MB memory, ")      # seen before
+
+
+def test_memory_in_swap_at_the_start(monkeypatch, tmp_path):
+    now = [1000.0]
+    monkeypatch.setattr(diagnostics.time, "monotonic", lambda: now[0])
+    usage = diagnostics.Usage()
+    now[0] += usage.EARLY
+    _process(monkeypatch, tmp_path, VmHWM=110, VmRSS=90, VmSwap=20)
+    usage.sample(5)
+    _process(monkeypatch, tmp_path, VmHWM=110, VmRSS=100, VmSwap=0)
+    assert usage.lines()[2].startswith(
+        "Resources 10 min after launch: 110 MB memory (20 MB of it in swap), 7 threads, ")
+
+
+@pytest.mark.parametrize("sizes, shown", [
+    ({"VmSwap": 0.9}, "100 MB memory, "),           # less than the report can show
+    ({}, "100 MB memory, "),                        # a system that does not say
+])
+def test_no_word_about_swap_without_any(monkeypatch, tmp_path, sizes, shown):
+    _process(monkeypatch, tmp_path, VmHWM=100, VmRSS=100, **sizes)
+    assert diagnostics.Usage().lines()[0].startswith(f"Resources: {shown}")
+
+
 def test_resources_show_the_peak_and_the_start(monkeypatch):
-    clock, found = [0.0], [(200, 210, 20, 50)]
+    clock, found = [0.0], [(200, 0, 210, 20, 50)]
     monkeypatch.setattr(diagnostics.time, "monotonic", lambda: clock[0])
     monkeypatch.setattr(diagnostics, "_measure", lambda: found[0])
     usage = diagnostics.Usage()
@@ -187,11 +230,11 @@ def test_resources_show_the_peak_and_the_start(monkeypatch):
         clock[0], found[0] = seconds, measured
         usage.sample(33)
 
-    at(5, 220, 230, 300, 400)
-    at(5.2, 220, 230, 999, 999)             # looked a moment ago
+    at(5, 220, 0, 230, 300, 400)
+    at(5.2, 220, 0, 230, 999, 999)           # looked a moment ago
     assert len(usage.lines()) == 2          # too soon to say how it began
-    at(600, 240, 250, 40, 90)
-    at(9000, 260, 280, 30, 70)
+    at(600, 240, 0, 250, 40, 90)
+    at(9000, 260, 0, 280, 30, 70)
     assert usage.lines() == [
         "Resources: 260 MB memory, 30 threads, 70 open files",
         "Resources at most: 280 MB memory, 999 threads, 999 open files",
