@@ -93,7 +93,7 @@
     <control>touch</control>
   </supports>
   <releases>
-    <release version="2.33.1" date="2026-12-30">
+    <release version="2.33.1" date="2026-12-31">
       <description>
         <p>HelloShard holds on to less memory after a long session. A download that began over a hotspot no longer hangs when you plug in a cable or turn on a VPN: it ends at once, so the app can start it again.</p>
       </description>
