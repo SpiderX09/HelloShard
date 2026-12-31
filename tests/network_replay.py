@@ -32,6 +32,16 @@ LINKS = {
 }
 
 
+def lookups():
+    """The parts that look names up: (dns, dns_state, routes)."""
+    from helloshard import dns
+    try:
+        from helloshard import dns_state, routes
+    except ImportError:             # an older version, with all of it in dns.py
+        return dns, dns, dns
+    return dns, dns_state, routes
+
+
 def ip(*args):
     subprocess.run(["ip", *map(str, args)], check=True, timeout=5)
 
@@ -179,7 +189,8 @@ def switching():
     """The switches of 2026-12-26, with their timing: no lookup may fail because
     of them. Uses real routes, TLS and the desktop's own signals."""
     from gi.repository import Gio, GLib
-    from helloshard import dns, doh, problems, server
+    from helloshard import doh, problems, server
+    dns, dns_state, ways = lookups()
 
     doh._doh_ssl_ctx.load_verify_locations("cert.pem")
     computer = Computer(("cable", "phone"))
@@ -197,7 +208,7 @@ def switching():
         end = time.monotonic() + 20
         while time.monotonic() < end:
             asked_on = routes[0]
-            if dns.offline():
+            if ways.offline():
                 break
             time.sleep(0.04)
             if asked_on == routes[0]:
@@ -212,7 +223,7 @@ def switching():
     app = server.ProxyServer()
 
     def signal(*_args):
-        dns.clear_caches()
+        dns_state.clear_caches()
         app.network_changed()
 
     monitor = Gio.NetworkMonitor.get_default()
@@ -376,13 +387,14 @@ def returning():
 # ── Lookups while the network keeps changing ─────────────────────────────────
 def flapping():
     """Lookups cut short must end, not pile up as threads and open files."""
-    from helloshard import dns, doh
+    from helloshard import doh
+    dns, dns_state, ways = lookups()
 
     computer = Computer(("cable",))
     computer.up("cable")
     ip("link", "set", "cable0", "arp", "off")       # nobody there will answer
     ip("addr", "add", "10.9.9.1/24", "dev", "cable0")
-    dns.offline = lambda: False
+    ways.offline = lambda: False
     silent = socket.create_server(("127.0.0.1", 0), backlog=4096)
     port = silent.getsockname()[1]
     system_lookup = socket.getaddrinfo
@@ -398,7 +410,7 @@ def flapping():
                        ("connecting gets no answer", "10.9.9.9"),
                        ("finding the server hangs", "resolver.test")):
         url = f"https://{host}:{port}/x"
-        dns.clear_caches()
+        dns_state.clear_caches()
         getattr(doh, "_verified", {}).clear()       # not in older versions
         before, stop = threading.active_count(), time.monotonic() + 5
 
@@ -418,7 +430,7 @@ def flapping():
         change = time.monotonic() + 0.5
         while time.monotonic() < stop:
             if time.monotonic() >= change:
-                dns.clear_caches()
+                dns_state.clear_caches()
                 change += 0.5
             threads = max(threads, threading.active_count() - before - 100)
             files = max(files, len(os.listdir("/proc/self/fd")))
@@ -426,7 +438,7 @@ def flapping():
         print(f"  {name}: at most {threads} lookup threads, {files} open files")
         # Every client can have a lookup that starts and one that ends.
         assert threads <= 320 and files <= 260, f"lookups pile up when {name}"
-        dns.clear_caches()
+        dns_state.clear_caches()
         end = time.monotonic() + 15
         while threading.active_count() > before + 1 and time.monotonic() < end:
             time.sleep(0.05)

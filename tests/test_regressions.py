@@ -11,6 +11,11 @@ import pytest
 
 import helloshard.app as app
 import helloshard.dns as dns
+import helloshard.dns_message as dns_message
+import helloshard.dns_rules as dns_rules
+import helloshard.dns_secure as dns_secure
+import helloshard.dns_state as dns_state
+import helloshard.routes as routes
 import helloshard.linuxproxy as linuxproxy
 import helloshard.proxy as proxy
 import helloshard.server as server_module
@@ -278,14 +283,14 @@ def test_blocked_doh_server_is_tried_last_next_time(monkeypatch):
             raise OSError("blocked")
         return 200, b"x" * 12
 
-    dns.clear_caches()
-    monkeypatch.setattr(dns, "_fragmented_https_get", fake_get)
-    monkeypatch.setattr(dns, "_skip_unroutable", lambda ip: False)
-    monkeypatch.setattr(dns, "_parse_dns_response",
-                        lambda *_: (dns._DNS_OK, ("192.0.2.1", 60)))
+    dns_state.clear_caches()
+    monkeypatch.setattr(dns_secure, "_fragmented_https_get", fake_get)
+    monkeypatch.setattr(routes, "skip_unroutable", lambda ip: False)
+    monkeypatch.setattr(dns_message, "parse_response",
+                        lambda *_: (dns_message.OK, ("192.0.2.1", 60)))
     for _ in range(2):
-        assert dns._doh_lookup("a.example", "A", 1, queue.Queue())[0] == dns._DNS_OK
-    dns.clear_caches()
+        assert dns_secure.doh_lookup("a.example", "A", 1, queue.Queue())[0] == dns_message.OK
+    dns_state.clear_caches()
     assert asked == ["1.1.1.1", "8.8.8.8", "8.8.8.8"]
 
 
@@ -312,16 +317,16 @@ def test_simultaneous_lookups_share_one_result_and_one_failure(monkeypatch):
     for thread in threads:
         thread.join()
     assert calls == ["a.example"] and errors == ["down"] * 8
-    assert not dns._inflight
+    assert not dns_state.inflight
 
 
 def test_local_names_use_the_system_resolver(tmp_path, monkeypatch):
     hosts = tmp_path / "hosts"
     hosts.write_text("::1 dev.example.com\n10.0.0.5 dev.example.com # note\n")
-    monkeypatch.setattr(dns, "_HOSTS_FILE", str(hosts))
+    monkeypatch.setattr(dns_rules, "_HOSTS_FILE", str(hosts))
     monkeypatch.setattr(dns, "_system_lookup", lambda host: "system")
     monkeypatch.setattr(dns, "_resolve_name", lambda *a, **k: "192.0.2.9")
-    monkeypatch.setattr(dns, "_skip_unroutable", lambda ip: False)
+    monkeypatch.setattr(routes, "skip_unroutable", lambda ip: False)
     resolve = lambda host: dns.resolve_doh(host, True, queue.Queue())  # noqa: E731
     assert resolve("dev.example.com") == "10.0.0.5"
     assert resolve("router") == resolve("nas.local") == resolve("tv.lan") == "system"
@@ -329,12 +334,12 @@ def test_local_names_use_the_system_resolver(tmp_path, monkeypatch):
 
 
 def test_doh_url_validation():
-    assert dns.validate_custom_doh_url("  ") is None
-    assert dns.validate_custom_doh_url(" https://dns.example/x ") == "https://dns.example/x"
+    assert dns_secure.validate_custom_doh_url("  ") is None
+    assert dns_secure.validate_custom_doh_url(" https://dns.example/x ") == "https://dns.example/x"
     for bad in ("http://dns.example/", "dns.example", "https://dns.example/a b",
                 "https://u:p@dns.example/", "https://dns.example:99999/"):
         with pytest.raises(ValueError):
-            dns.validate_custom_doh_url(bad)
+            dns_secure.validate_custom_doh_url(bad)
 
 
 # ── Session and system proxy ─────────────────────────────────────────────────

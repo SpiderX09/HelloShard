@@ -13,7 +13,8 @@ from pathlib import Path
 
 import pytest
 
-from helloshard import config, dns, proxy, server, shaping
+from helloshard import (
+    config, dns, dns_plain, dns_rules, dns_secure, dns_state, proxy, routes, server, shaping)
 from helloshard import events as activity
 
 SITE = "www.a-blocked-site.test"
@@ -117,7 +118,7 @@ def test_no_packet_carries_the_whole_name_on_a_slow_link(method):
 def resolvers(monkeypatch):
     """Answers per resolver address: an rcode, a list of IPv4 addresses, or an
     exception. Returns (answers, hosts asked)."""
-    dns.clear_caches()
+    dns_state.clear_caches()
     answers, asked = {}, []
 
     def reply(host, path, **_kwargs):
@@ -133,11 +134,11 @@ def resolvers(monkeypatch):
             packet += b"\xc0\x0c" + query[-4:] + struct.pack("!IH", 60, 4) + socket.inet_aton(ip)
         return 200, packet
 
-    monkeypatch.setattr(dns, "_fragmented_https_get", reply)
-    monkeypatch.setattr(dns, "_hosts_names", dict)
-    monkeypatch.setattr(dns, "_skip_unroutable", lambda ip: ":" in ip)
+    monkeypatch.setattr(dns_secure, "_fragmented_https_get", reply)
+    monkeypatch.setattr(dns_rules, "hosts_names", dict)
+    monkeypatch.setattr(routes, "skip_unroutable", lambda ip: ":" in ip)
     yield answers, asked
-    dns.clear_caches()
+    dns_state.clear_caches()
 
 
 @pytest.mark.parametrize("url", [None, "https://resolver.test/q"])
@@ -145,14 +146,14 @@ def resolvers(monkeypatch):
 def test_a_site_with_broken_dns_is_not_a_blocked_resolver(resolvers, monkeypatch, url, fallback):
     answers, asked = resolvers
     answers["*"] = 2
-    monkeypatch.setattr(dns, "_resolve_via_public_udp",
+    monkeypatch.setattr(dns_plain, "resolve_via_public_udp",
                         lambda *a, **k: pytest.fail("ordinary DNS overrode secure DNS"))
     for _ in range(4):
         with pytest.raises(socket.gaierror, match="SERVFAIL"):
             dns.connection_targets("broken.test", True, queue.Queue(), url, fallback)
     assert len(asked) == (1 if url else 2)      # and remembered for a moment
-    assert dns.secure_dns_failures() == 0
-    assert not any(map(dns._doh_demoted, config.DOH_SERVERS))
+    assert dns_state.secure_dns_failures() == 0
+    assert not any(map(dns_state.doh_demoted, config.DOH_SERVERS))
 
 
 def test_a_second_resolver_may_know_better(resolvers):
@@ -170,7 +171,7 @@ def test_only_one_lookup_tests_a_blocked_resolver_again(resolvers, monkeypatch):
     def lookups(count):
         asked.clear()
         for number in range(count):
-            dns._doh_lookup(f"site{number}.test", "A", 1, queue.Queue())
+            dns_secure.doh_lookup(f"site{number}.test", "A", 1, queue.Queue())
         return asked.count("1.1.1.1")
 
     assert lookups(5) == 1
@@ -178,9 +179,9 @@ def test_only_one_lookup_tests_a_blocked_resolver_again(resolvers, monkeypatch):
         now[0] += spell - 1
         assert lookups(5) == 0
         now[0] += 2
-        assert dns._doh_demoted("https://1.1.1.1/dns-query") is False   # one is trying
+        assert dns_state.doh_demoted("https://1.1.1.1/dns-query") is False   # one is trying
         assert lookups(5) == 0
-        dns._doh_mark("https://1.1.1.1/dns-query", False)
+        dns_state.doh_mark("https://1.1.1.1/dns-query", False)
     now[0] += 961
     answers["1.1.1.1"] = ["192.0.2.7"]
     assert lookups(5) == 5
@@ -223,10 +224,10 @@ def test_sent_data_cannot_wait_a_quarter_of_an_hour():
 
 def test_only_connections_from_a_lost_address_end(monkeypatch):
     lost = set()
-    real = dns._is_local_address
-    monkeypatch.setattr(dns, "_is_local_address",
+    real = routes._is_local_address
+    monkeypatch.setattr(routes, "_is_local_address",
                         lambda family, ip: ip not in lost and real(family, ip))
-    monkeypatch.setattr(dns, "_family_usable", lambda _family: route)
+    monkeypatch.setattr(routes, "family_usable", lambda _family: route)
     app = server.ProxyServer()
     with socket.create_server(("127.0.0.1", 0)) as site:
         pairs = []
@@ -253,5 +254,5 @@ def test_only_connections_from_a_lost_address_end(monkeypatch):
 
 
 def test_a_foreign_address_is_not_ours():
-    assert dns._is_local_address(socket.AF_INET, "127.0.0.1")
-    assert not dns._is_local_address(socket.AF_INET, "192.0.2.55")
+    assert routes._is_local_address(socket.AF_INET, "127.0.0.1")
+    assert not routes._is_local_address(socket.AF_INET, "192.0.2.55")

@@ -17,7 +17,8 @@ import time
 from dataclasses import dataclass, replace
 from urllib.parse import urljoin, urlsplit
 
-from helloshard.dns import USER_AGENT, resolve_doh
+from helloshard.dns import resolve_doh
+from helloshard.dns_secure import USER_AGENT
 from helloshard.i18n import _
 from helloshard.records import Records
 from helloshard.skiplist import ascii_name

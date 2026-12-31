@@ -12,7 +12,7 @@ from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 
 import pytest
 
-from helloshard import dns, doh, shaping
+from helloshard import dns_state, doh, shaping
 
 
 @pytest.fixture
@@ -78,7 +78,7 @@ def test_reuse_and_isolation(resolver):
     assert clients[0] == clients[1]
     query(profile="two")
     assert clients[-1] != clients[0]
-    dns.clear_caches()
+    dns_state.clear_caches()
     query()
     assert clients[-1] != clients[0]
     with pytest.raises(ssl.SSLCertVerificationError):

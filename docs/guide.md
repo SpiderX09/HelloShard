@@ -295,7 +295,12 @@ Its settings are in `~/.var/app/io.github.SpiderX09.HelloShard/config/sniper/`, 
 | `src/helloshard/proxy.py` | One connection: parsing, splitting, relaying |
 | `src/helloshard/shaping.py` | The ways to split a ClientHello |
 | `src/helloshard/finder.py` | Find what works: testing each method against a site |
-| `src/helloshard/dns.py` | Name lookups and caching |
+| `src/helloshard/dns.py` | Name lookups: whom to ask, in which order, and when to stop |
+| `src/helloshard/dns_secure.py`, `dns_plain.py` | Asking secure DNS, and the ordinary DNS behind it if you allow that |
+| `src/helloshard/dns_message.py` | DNS questions and answers as packets |
+| `src/helloshard/dns_rules.py` | Local names, and answers that are refused: blocked sites and private addresses |
+| `src/helloshard/dns_state.py` | What lookups remember until the network changes, and their counts for diagnostics |
+| `src/helloshard/routes.py` | Whether this computer has a way out, for IPv4 and IPv6 apart |
 | `src/helloshard/signin.py` | Ordinary DNS while you sign in to a Wi-Fi network |
 | `src/helloshard/doh.py` | Secure DNS transport and connection reuse |
 | `src/helloshard/autostart.py`, `updates.py`, `diagnostics.py` | Turn on at login, update check, bug report details |
