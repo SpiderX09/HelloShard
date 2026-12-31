@@ -8,7 +8,7 @@ from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 import pytest
 
 import helloshard.server as server_module
-from helloshard import dns, signin
+from helloshard import dns_message, dns_rules, dns_secure, dns_state, signin
 from helloshard.server import ProxyServer
 
 # Networks are told apart by their router's hardware address.
@@ -59,12 +59,12 @@ def test_secure_dns_open_before_the_sign_in_does_not_end_it():
 
 
 @pytest.mark.parametrize("outcome, works", [
-    (dns._DNS_OK, True), (dns._DNS_NXDOMAIN, True), (dns._DNS_TRANSPORT_FAIL, False)])
+    (dns_message.OK, True), (dns_message.NXDOMAIN, True), (dns_message.TRANSPORT_FAIL, False)])
 def test_check_of_secure_dns(monkeypatch, outcome, works):
-    dns.clear_caches()
-    monkeypatch.setattr(dns, "_doh_lookup", lambda *a, **k: (outcome, None))
-    assert dns.secure_dns_works() is works
-    assert dns.secure_dns_failures() == 0
+    dns_state.clear_caches()
+    monkeypatch.setattr(dns_secure, "doh_lookup", lambda *a, **k: (outcome, None))
+    assert dns_secure.secure_dns_works() is works
+    assert dns_state.secure_dns_failures() == 0
 
 
 @pytest.fixture
@@ -94,13 +94,13 @@ def hotel(monkeypatch):
 
     def secure(*args, **kwargs):
         if online.is_set():
-            return dns._DNS_NXDOMAIN, 60
-        return dns._DNS_TRANSPORT_FAIL, None
+            return dns_message.NXDOMAIN, 60
+        return dns_message.TRANSPORT_FAIL, None
 
     monkeypatch.setattr(socket, "getaddrinfo", network_dns)
-    monkeypatch.setattr(dns, "_doh_lookup", secure)
-    monkeypatch.setattr(dns, "_LOOPBACK", ())       # the portal is on this computer
-    monkeypatch.setattr(dns, "_is_this_computer", lambda ip: False)
+    monkeypatch.setattr(dns_secure, "doh_lookup", secure)
+    monkeypatch.setattr(dns_rules, "_LOOPBACK", ())       # the portal is on this computer
+    monkeypatch.setattr(dns_rules, "_is_this_computer", lambda ip: False)
     monkeypatch.setattr(signin, "CHECK_EVERY", 0.05)
     monkeypatch.setattr(server_module, "proxy_enable", lambda addr, skip=(): None)
     monkeypatch.setattr(server_module, "proxy_restore", lambda: "restored")
@@ -124,7 +124,7 @@ def hotel(monkeypatch):
         finally:
             server.stop()
             portal.shutdown()
-            dns.clear_caches()
+            dns_state.clear_caches()
 
 
 def wait_until_over(server):

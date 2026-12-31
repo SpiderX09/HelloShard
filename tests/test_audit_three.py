@@ -11,7 +11,8 @@ import time
 
 import pytest
 
-from helloshard import dns, learned, proxy, server, shaping
+from helloshard import (
+    dns, dns_message, dns_rules, dns_secure, dns_state, learned, proxy, routes, server, shaping)
 from test_cut_off import _server
 from test_finder import SITE, _client_hello, _messages, certificate  # noqa: F401 (fixture)
 from test_server_linux import proxy_adapter  # noqa: F401 (fixture)
@@ -165,17 +166,17 @@ def test_broken_methods_come_last_for_a_while(tmp_path):
 # ── Public names that lead into the home network ─────────────────────────────
 @pytest.fixture
 def answers(monkeypatch):
-    dns.clear_caches()
+    dns_state.clear_caches()
     given = {}
-    monkeypatch.setattr(dns, "_skip_unroutable", lambda _: False)
-    monkeypatch.setattr(dns, "_hosts_names", lambda: {"dev.example": "127.0.0.1"})
-    monkeypatch.setattr(dns, "_doh_lookup", lambda host, qtype, *args, **kwargs: (
-        dns._DNS_OK, (given["ips"], 600)))
+    monkeypatch.setattr(routes, "skip_unroutable", lambda _: False)
+    monkeypatch.setattr(dns_rules, "hosts_names", lambda: {"dev.example": "127.0.0.1"})
+    monkeypatch.setattr(dns_secure, "doh_lookup", lambda host, qtype, *args, **kwargs: (
+        dns_message.OK, (given["ips"], 600)))
     monkeypatch.setattr(dns.socket, "getaddrinfo", lambda *args, **kwargs: [
         (socket.AF_INET6 if ":" in ip else socket.AF_INET, 1, 6, "", (ip, 0))
         for ip in given["ips"]])
     yield given
-    dns.clear_caches()
+    dns_state.clear_caches()
 
 
 def _targets(host, secure=True, **kwargs):
@@ -187,11 +188,11 @@ def _targets(host, secure=True, **kwargs):
     "169.254.169.254", "100.64.0.1", "100.127.255.254", "fd00::1", "fe80::1", "::ffff:192.168.1.1"])
 def test_a_public_name_cannot_lead_to_a_private_address(answers, ip):
     answers["ips"] = (ip,)
-    with pytest.raises(dns.PrivateAddress, match="points to a private address"):
+    with pytest.raises(dns_rules.PrivateAddress, match="points to a private address"):
         _targets("evil.example")
-    with pytest.raises(dns.PrivateAddress):
+    with pytest.raises(dns_rules.PrivateAddress):
         dns.resolve_doh("evil.example", True, queue.Queue())
-    with pytest.raises(dns.PrivateAddress):
+    with pytest.raises(dns_rules.PrivateAddress):
         dns.ipv6_targets("evil.example", None, queue.Queue(), time.monotonic() + 5)
     # A home server whose owner lets it skip HelloShard.
     assert _targets("evil.example", private_ok=True) == (ip,)
@@ -204,9 +205,9 @@ def test_every_way_to_name_this_computer_is_refused(answers, secure):
     answers["ips"] = ("203.0.113.1", "0.0.0.0", "0.0.0.1", "::", "::ffff:0.0.0.0")
     assert _targets("evil.example", secure=secure) == ("203.0.113.1",)
     answers["ips"] = ("::ffff:0.0.0.0",)
-    with pytest.raises(dns.PrivateAddress):
+    with pytest.raises(dns_rules.PrivateAddress):
         _targets("worse.example", secure=secure)
-    with pytest.raises(dns.PrivateAddress):
+    with pytest.raises(dns_rules.PrivateAddress):
         dns.ipv6_targets("worse.example", None, queue.Queue(), time.monotonic() + 5)
 
 
@@ -227,24 +228,24 @@ def test_this_computers_own_public_address_is_refused(answers, monkeypatch, own,
     answers["ips"] = (other, own)
     assert _targets("evil.example", secure=secure) == (other,)
     answers["ips"] = (own,)
-    with pytest.raises(dns.PrivateAddress):
+    with pytest.raises(dns_rules.PrivateAddress):
         _targets("worse.example", secure=secure)
     assert _targets("worse.example", secure=secure, private_ok=True) == (own,)
 
 
 def test_this_computers_addresses_are_told_from_others():
-    assert dns._is_this_computer("127.0.0.1")
-    assert not dns._is_this_computer("192.0.2.55")
-    assert not dns._is_this_computer("2001:db8::55")
+    assert dns_rules._is_this_computer("127.0.0.1")
+    assert not dns_rules._is_this_computer("192.0.2.55")
+    assert not dns_rules._is_this_computer("2001:db8::55")
 
 
 def test_devices_with_a_public_ipv6_address_are_refused(answers, monkeypatch):
-    monkeypatch.setattr(dns.networks, "ipv6_neighbours",
+    monkeypatch.setattr(dns_state.networks, "ipv6_neighbours",
                         lambda: (ipaddress.ip_network("2001:db8:0:1::/64"),))
     answers["ips"] = ("2001:db8:0:1::20", "2001:db8:0:2::20")
     assert _targets("mixed.example") == ("2001:db8:0:2::20",)
     answers["ips"] = ("2001:db8:0:1::20",)
-    with pytest.raises(dns.PrivateAddress):
+    with pytest.raises(dns_rules.PrivateAddress):
         _targets("evil.example")
     assert _targets("evil.example", private_ok=True) == ("2001:db8:0:1::20",)
     assert _targets("printer.hotel.example", secure=False) == ("2001:db8:0:1::20",)
@@ -267,7 +268,7 @@ def test_the_networks_own_dns_may_name_its_devices_but_not_this_computer(answers
     answers["ips"] = ("10.0.0.1",)          # such as a hotel's sign-in page
     assert _targets("login.hotel.example", secure=False) == ("10.0.0.1",)
     answers["ips"] = ("127.0.0.1",)
-    with pytest.raises(dns.PrivateAddress):
+    with pytest.raises(dns_rules.PrivateAddress):
         _targets("evil.example", secure=False)
     assert _targets("dev.example", secure=False) == ("127.0.0.1",)
 

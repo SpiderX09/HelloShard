@@ -9,7 +9,9 @@ from pathlib import Path
 
 import pytest
 
-from helloshard import diagnostics, dns, events, networks, problems, proxy, server
+from helloshard import (
+    diagnostics, dns, dns_message, dns_rules, dns_secure, dns_state, events, networks, problems,
+    proxy, routes, server)
 from helloshard.settings import default_settings
 
 _SOURCE = Path(__file__).resolve().parents[1] / "src" / "helloshard"
@@ -28,8 +30,8 @@ def _failure(error, host="site.test"):
     (dns._secure_dns_error("a.test"), problems.SECURE_DNS),
     (dns._no_network_error("a.test"), problems.NO_NETWORK),
     (dns._no_route_error("a.test", "::1"), problems.NO_ROUTE),
-    (dns.PrivateAddress(-2, "private"), problems.PRIVATE),
-    (dns.BlockedByDNS(-2, "blocked"), problems.BLOCKED),
+    (dns_rules.PrivateAddress(-2, "private"), problems.PRIVATE),
+    (dns_rules.BlockedByDNS(-2, "blocked"), problems.BLOCKED),
     (socket.gaierror(socket.EAI_NONAME, "Name or service not known"), problems.SITE_MISSING),
     (socket.gaierror(socket.EAI_AGAIN, "Try again"), problems.DNS_FAILED),
     (OSError(111, "Connection refused"), problems.REFUSED),
@@ -151,13 +153,13 @@ def test_the_report_names_no_network(place):
 
 
 def test_lookups_are_counted_for_the_report(place):
-    dns.clear_caches()
-    answered, failed = dns.secure_dns_counts()
+    dns_state.clear_caches()
+    answered, failed = dns_state.secure_dns_counts()
     for ok in (True, False, False):
-        dns._note_doh(ok)
+        dns_state.note_doh(ok)
     assert (f"Secure DNS lookups: {answered + 1} answered, {failed + 2} failed, "
             "the last 2 in a row\n") in _report(server.ProxyServer())
-    dns.clear_caches()
+    dns_state.clear_caches()
 
 
 @pytest.mark.parametrize("seconds, text", [
@@ -256,17 +258,17 @@ def test_problems_say_how_many_sites_but_not_which(monkeypatch):
 def clock(monkeypatch):
     now = [1000.0]
     monkeypatch.setattr(dns.time, "monotonic", lambda: now[0])
-    monkeypatch.setattr(dns, "_recovery", dns._Recovery())
-    monkeypatch.setattr(dns, "_doh_times", type(dns._doh_times)(maxlen=500))
-    monkeypatch.setattr(dns, "_doh_slowest", 0.0)
+    monkeypatch.setattr(dns_state, "recovery", dns_state._Recovery())
+    monkeypatch.setattr(dns_state, "_doh_times", type(dns_state._doh_times)(maxlen=500))
+    monkeypatch.setattr(dns_state, "_doh_slowest", 0.0)
     return now
 
 
 def test_answer_times(place, clock):
     assert "Secure DNS answer time: not measured\n" in _report(server.ProxyServer())
     for milliseconds in [40] * 18 + [120, 2500]:
-        dns._note_doh(True, clock[0] - milliseconds / 1000)
-    dns._note_doh(False, clock[0] - 9)      # a failure is no answer
+        dns_state.note_doh(True, clock[0] - milliseconds / 1000)
+    dns_state.note_doh(False, clock[0] - 9)      # a failure is no answer
     assert ("Secure DNS answer time: typically 40 ms, 19 of 20 within 2.5 s, slowest 2.5 s\n"
             in _report(server.ProxyServer()))
 
@@ -277,19 +279,19 @@ def _asks(monkeypatch, clock, reply, offline=False, takes=0.0):
         if reply is None:
             raise OSError("no answer")
         return 200, b"x" * 12
-    monkeypatch.setattr(dns, "_fragmented_https_get", get)
-    monkeypatch.setattr(dns, "_parse_dns_response",
-                        lambda *_args: (dns._DNS_OK, ("192.0.2.1", 60)))
-    monkeypatch.setattr(dns, "offline", lambda: offline)
-    monkeypatch.setattr(dns, "_skip_unroutable", lambda _host: False)
-    return dns._doh_lookup("a.test", "A", dns._DNS_TYPE_A, server.ActivityBuffer())
+    monkeypatch.setattr(dns_secure, "_fragmented_https_get", get)
+    monkeypatch.setattr(dns_message, "parse_response",
+                        lambda *_args: (dns_message.OK, ("192.0.2.1", 60)))
+    monkeypatch.setattr(routes, "offline", lambda: offline)
+    monkeypatch.setattr(routes, "skip_unroutable", lambda _host: False)
+    return dns_secure.doh_lookup("a.test", "A", dns_message.TYPE_A, server.ActivityBuffer())
 
 
 def test_recovery_is_timed_from_the_first_lookup_with_a_network(place, clock, monkeypatch):
     app = server.ProxyServer()
     _asks(monkeypatch, clock, True)
-    assert dns.secure_dns_times()["recovery"][0] == 0       # nothing had changed
-    dns.expect_recovery()
+    assert dns_state.secure_dns_times()["recovery"][0] == 0       # nothing had changed
+    dns_state.expect_recovery()
     clock[0] += 500                                         # nobody looks anything up
     _asks(monkeypatch, clock, None, offline=True)
     clock[0] += 60                                          # the cable is still out
@@ -297,39 +299,39 @@ def test_recovery_is_timed_from_the_first_lookup_with_a_network(place, clock, mo
     clock[0] += 2
     assert ("Secure DNS back after a wake or network change: never, waiting for 2.0 s now\n"
             in _report(app))
-    dns.expect_recovery()                                   # and another change
+    dns_state.expect_recovery()                                   # and another change
     _asks(monkeypatch, clock, True, takes=0.5)
-    assert dns.secure_dns_times()["recovery"] == (1, 2.5, 2.5, None)
+    assert dns_state.secure_dns_times()["recovery"] == (1, 2.5, 2.5, None)
     _asks(monkeypatch, clock, True, takes=0.5)
     assert ("Secure DNS back after a wake or network change: 1 time, last 2.5 s, slowest 2.5 s\n"
             in _report(app))
-    dns.expect_recovery()
+    dns_state.expect_recovery()
     _asks(monkeypatch, clock, True, takes=0.25)
-    assert dns.secure_dns_times()["recovery"] == (2, 0.25, 2.5, None)
+    assert dns_state.secure_dns_times()["recovery"] == (2, 0.25, 2.5, None)
 
 
 def test_starting_the_proxy_is_no_recovery(place, clock, monkeypatch):
-    dns.expect_recovery()
-    dns.forget_recovery()
+    dns_state.expect_recovery()
+    dns_state.forget_recovery()
     _asks(monkeypatch, clock, True)
-    assert dns.secure_dns_times()["recovery"][0] == 0
+    assert dns_state.secure_dns_times()["recovery"][0] == 0
 
 
 def _recoveries(monkeypatch, clock):
-    before = dns.secure_dns_times()["recovery"][0]
+    before = dns_state.secure_dns_times()["recovery"][0]
     _asks(monkeypatch, clock, True)
-    return dns.secure_dns_times()["recovery"][0] - before
+    return dns_state.secure_dns_times()["recovery"][0] - before
 
 
 def test_only_a_wake_or_a_network_change_needs_recovery(place, clock, monkeypatch):
     asleep = [0.0]
     monkeypatch.setattr(networks, "suspended_seconds", lambda: asleep[0])
-    monkeypatch.setattr(dns, "_sleep_offset", 0.0)
+    monkeypatch.setattr(dns_state, "_sleep_offset", 0.0)
     app = server.ProxyServer()
 
     def signal(*now):
         place[:] = now
-        dns.clear_caches()
+        dns_state.clear_caches()
         app.network_changed()
         return _recoveries(monkeypatch, clock)
 
@@ -346,21 +348,21 @@ def test_only_a_wake_or_a_network_change_needs_recovery(place, clock, monkeypatc
     assert signal("", "wlan0 v4") == 0
     assert signal(PHONE, "wlan0 v4") == 0                   # only its name is new
     asleep[0] = 3600.0
-    dns.clear_caches(resume_only=True)
+    dns_state.clear_caches(resume_only=True)
     assert _recoveries(monkeypatch, clock) == 1
-    dns.clear_caches(resume_only=True)
+    dns_state.clear_caches(resume_only=True)
     assert _recoveries(monkeypatch, clock) == 0
 
 
 def test_an_abandoned_lookup_is_no_recovery(place, clock):
-    dns.expect_recovery()
-    dns._recovery.asked(clock[0])
-    token = dns._lookup_network.set(dns._network - 1)
+    dns_state.expect_recovery()
+    dns_state.recovery.asked(clock[0])
+    token = dns_state.lookup_network.set(dns_state.network - 1)
     try:
-        dns._note_doh(True, clock[0])
+        dns_state.note_doh(True, clock[0])
     finally:
-        dns._lookup_network.reset(token)
-    assert dns.secure_dns_times()["recovery"][0] == 0
+        dns_state.lookup_network.reset(token)
+    assert dns_state.secure_dns_times()["recovery"][0] == 0
 
 
 def test_the_most_connections_at_once():

@@ -8,7 +8,7 @@ gi.require_version("Adw", "1")
 from gi.repository import Adw, Gio, Gtk  # noqa: E402
 
 from helloshard import signin  # noqa: E402
-from helloshard.dns import clear_caches, secure_dns_failures  # noqa: E402
+from helloshard.dns_state import clear_caches, secure_dns_failures  # noqa: E402
 from helloshard.i18n import _  # noqa: E402
 from helloshard.widgets import ON  # noqa: E402
 

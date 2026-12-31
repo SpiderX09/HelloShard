@@ -5,7 +5,7 @@ import ssl
 
 import pytest
 
-from helloshard import dns, events as activity, proxy
+from helloshard import dns_message, dns_secure, dns_state, events as activity, proxy
 
 
 @pytest.mark.parametrize("suffix", ["/private-path?key=private-query", "?key=private-query"])
@@ -38,26 +38,26 @@ def test_custom_dns_activity_omits_profile(monkeypatch, reply):
             raise ssl.SSLCertVerificationError(url)
         return (403 if reply == "http" else 200), bytes(12)
 
-    answer = ((dns._DNS_NXDOMAIN, 30) if reply == "negative"
-              else (dns._DNS_OK, ("192.0.2.2", 60)))
-    monkeypatch.setattr(dns, "_fragmented_https_get", request)
-    monkeypatch.setattr(dns, "_parse_dns_response", lambda *args: answer)
+    answer = ((dns_message.NXDOMAIN, 30) if reply == "negative"
+              else (dns_message.OK, ("192.0.2.2", 60)))
+    monkeypatch.setattr(dns_secure, "_fragmented_https_get", request)
+    monkeypatch.setattr(dns_message, "parse_response", lambda *args: answer)
     try:
-        dns._doh_lookup("example.test", "A", 1, events, custom_doh_url=url)
+        dns_secure.doh_lookup("example.test", "A", 1, events, custom_doh_url=url)
         assert sent[0][0] == "resolver.test" and sent[0][2] == url
         assert sent[0][1].startswith("/private-path?key=private-query&dns=")
         assert not events.empty()
         while not events.empty():
             assert "private-" not in events.get_nowait()[1]
     finally:
-        dns.clear_caches()
+        dns_state.clear_caches()
 
 
 def test_resolver_summary_only_shows_valid_authority():
-    assert dns.resolver_authority("https://resolver.test?key=private") == "resolver.test"
-    assert dns.resolver_authority("https://[::1]:8443/path") == "[::1]:8443"
+    assert dns_secure.resolver_authority("https://resolver.test?key=private") == "resolver.test"
+    assert dns_secure.resolver_authority("https://[::1]:8443/path") == "[::1]:8443"
     for value in ("https://user:pass@resolver.test/", "https://[", "https://"):
-        assert dns.resolver_authority(value) is None
+        assert dns_secure.resolver_authority(value) is None
 
 
 def test_user_information_is_not_a_proxy_destination():

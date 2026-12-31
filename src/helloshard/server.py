@@ -13,15 +13,17 @@ from helloshard.activity import ActivityBuffer
 from helloshard.config import MAX_CONNECTIONS
 from helloshard.proxy import handle_client
 from helloshard.doh import close_idle
-from helloshard.dns import (
-    clear_caches, expect_recovery, forget_recovery, is_stranded, secure_dns_counts,
-    secure_dns_failures, secure_dns_times, secure_dns_works, validate_custom_doh_url)
+from helloshard.dns_secure import secure_dns_works, validate_custom_doh_url
+from helloshard.dns_state import (
+    clear_caches, expect_recovery, forget_recovery, secure_dns_counts, secure_dns_failures,
+    secure_dns_times)
 from helloshard.linuxproxy import (
     UnrecordableProxyValue, proxy_enable, proxy_restore, proxy_update_skip,
     recover_orphaned_proxy,
 )
 from helloshard import events, learned, networks, shaping, signin, skiplist
 from helloshard.i18n import N_, Text
+from helloshard.routes import is_stranded
 
 _TRANSIENT_ERRNO = frozenset(
     getattr(errno, name) for name in (

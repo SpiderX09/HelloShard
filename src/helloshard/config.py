@@ -16,6 +16,7 @@ RESOLVE_BUDGET  = 6.0     # seconds — wall-clock cap for resolving ONE name
                           # TCP connect to the already-resolved IP)
 DOH_ATTEMPT_TIMEOUT = 1.5 # cap per built-in DoH server, so one blackholed server
                           # cannot use up the whole budget
+MIN_ATTEMPT_SECS = 0.2    # skip a server when less budget than this remains
 DOH_RETRY_AFTER = 120.0   # seconds a failed DoH server is tried last, at first
 DOH_RETRY_MAX = 960.0     # and at most, doubling each time it fails again
 DNS_CACHE_MAX   = 1024

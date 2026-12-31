@@ -11,7 +11,7 @@ gi.require_version("Adw", "1")
 from gi.repository import Adw, GLib, GObject, Gtk  # noqa: E402
 
 from helloshard import autostart, i18n, learned, shaping, updates  # noqa: E402
-from helloshard.dns import resolver_authority, validate_custom_doh_url  # noqa: E402
+from helloshard.dns_secure import resolver_authority, validate_custom_doh_url  # noqa: E402
 from helloshard.i18n import _, ngettext  # noqa: E402
 from helloshard.linuxprefs import save_custom_doh_url, save_language  # noqa: E402
 from helloshard.linuxsettings import save_linux_settings  # noqa: E402

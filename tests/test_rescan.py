@@ -6,7 +6,8 @@ import time
 
 import pytest
 
-from helloshard import apps, dns, events, finder, i18n, linuxproxy, proxy, skiplist
+from helloshard import (
+    apps, dns, dns_rules, dns_secure, dns_state, events, finder, i18n, linuxproxy, proxy, skiplist)
 from test_apps import FakeInfo
 from test_regressions import _client, _fake_gsettings, _read_until_closed, _serve
 
@@ -20,25 +21,25 @@ OK = b"HTTP/1.1 200 OK\r\nContent-Length: 2\r\n\r\nok"
 def test_an_impossible_name_is_not_a_secure_dns_failure(monkeypatch, name):
     # Any web page can link to one. Three made HelloShard say that secure DNS
     # is blocked, and "a..b.com" was looked up as "a.b.com".
-    monkeypatch.setattr(dns, "_fragmented_https_get",
+    monkeypatch.setattr(dns_secure, "_fragmented_https_get",
                         lambda *args, **kwargs: pytest.fail("asked a server"))
-    dns.clear_caches()
+    dns_state.clear_caches()
     for ask in (lambda: dns.resolve_doh(name, True, queue.Queue()),
                 lambda: dns.connection_targets(name, True, queue.Queue(), None, False),
                 lambda: dns.connection_targets(name, False, queue.Queue(), None, False)):
         with pytest.raises(OSError, match="not a valid site name"):
             ask()
-    assert dns.secure_dns_failures() == 0 and not dns._doh_retry_at
+    assert dns_state.secure_dns_failures() == 0 and not dns_state._doh_retry_at
 
 
 def test_ordinary_names_pass():
     for name in ("example.com", "example.com.", "nas", "_dmarc.example.com", "a" * 63 + ".com"):
-        dns._check_name(name)
+        dns_rules.check_name(name)
 
 
 def test_an_impossible_name_reads_well():
     with pytest.raises(OSError) as error:
-        dns._check_name("a..b")
+        dns_rules.check_name("a..b")
     assert events.shown(events.failed("a..b", 443, error.value)) == (
         "WARNING", "a..b: not a valid site name")
 

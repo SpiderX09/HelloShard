@@ -17,8 +17,8 @@ if _SRC not in sys.path:
 @pytest.fixture(autouse=True)
 def _a_network(monkeypatch):
     """Lookups fail differently without one, and a build may run without one."""
-    from helloshard import dns
-    monkeypatch.setattr(dns, "offline", lambda: False)
+    from helloshard import routes
+    monkeypatch.setattr(routes, "offline", lambda: False)
 
 
 @pytest.fixture(autouse=True)

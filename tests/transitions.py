@@ -18,7 +18,7 @@ def run(parent_namespace):
         raise RuntimeError("Refusing to change routes outside the test namespace")
     from gi.repository import Gio, GLib
     sys.path.insert(0, str(Path(__file__).resolve().parents[1] / "src"))
-    from helloshard import dns, server
+    from helloshard import dns_state, routes, server
 
     def ip(*args):
         subprocess.run(["ip", *args], check=True, timeout=5)
@@ -36,27 +36,27 @@ def run(parent_namespace):
     monitor = Gio.NetworkMonitor.get_default()
 
     def changed(*_args):
-        dns.clear_caches()
+        dns_state.clear_caches()
         proxy.network_changed()
 
     monitor.connect("network-changed", changed)
     # The kernel selects a route without sending a packet. Cache the offline
     # result first: each transition must cause the monitor to refresh it.
-    def routes():
-        return dns._family_usable(socket.AF_INET), dns._family_usable(socket.AF_INET6)
+    def usable():
+        return routes.family_usable(socket.AF_INET), routes.family_usable(socket.AF_INET6)
 
-    assert routes() == (False, False) and dns.offline()
+    assert usable() == (False, False) and routes.offline()
 
     def connect_ipv4():
         ip("addr", "add", "192.0.2.4/32", "dev", "lo")
         ip("route", "add", "default", "dev", "lo", "src", "192.0.2.4")
-        assert not dns.offline(), "the new route was not seen at once"
-        wait_for(lambda: routes() == (True, False), "IPv4 route not detected")
+        assert not routes.offline(), "the new route was not seen at once"
+        wait_for(lambda: usable() == (True, False), "IPv4 route not detected")
 
     def disconnect_ipv4():
         ip("addr", "del", "192.0.2.4/32", "dev", "lo")
-        assert dns.offline(), "the outage was not seen at once"
-        wait_for(lambda: routes() == (False, False), "outage not detected")
+        assert routes.offline(), "the outage was not seen at once"
+        wait_for(lambda: usable() == (False, False), "outage not detected")
 
     connect_ipv4()
 
@@ -78,7 +78,7 @@ def run(parent_namespace):
             disconnect_ipv4()
             ip("-6", "addr", "add", "2001:db8::1/128", "dev", "lo", "nodad")
             ip("-6", "route", "add", "default", "dev", "lo", "src", "2001:db8::1")
-            wait_for(lambda: routes() == (False, True), "IPv6 switch not detected")
+            wait_for(lambda: usable() == (False, True), "IPv6 switch not detected")
             assert old.recv(1) == b"", "the socket with the lost address stayed open"
             changed()               # the desktop signals one change several times
             assert proxy.health()["ended"] == 1, "one connection was counted again"
@@ -137,7 +137,7 @@ def check_interruption():
 def check_sign_in(ip):
     """Permission to use a network's own DNS stays on that network, even where
     nothing names the router. Nor may public names lead to its devices."""
-    from helloshard import dns, server, signin
+    from helloshard import dns_rules, dns_state, server, signin
 
     server.secure_dns_works = lambda url: False
     proxy = server.ProxyServer()
@@ -168,7 +168,7 @@ def check_sign_in(ip):
     ip("-6", "route", "flush", "default")
     join("2001:db8:1::4/64", "fe80::1")
     assert not allowed_after(lambda: join("2001:db8:2::4/64", "fe80::1"))
-    assert dns._public_only("a.example", ("2001:db8:2::5", "2001:db8:3::5")) == ("2001:db8:3::5",)
+    assert dns_rules.public_only("a.example", ("2001:db8:2::5", "2001:db8:3::5")) == ("2001:db8:3::5",)
 
     join("192.0.2.4/24", "192.0.2.1")
     assert allowed_after(lambda: show_router("192.0.2.1")), "a late router ended the sign-in"

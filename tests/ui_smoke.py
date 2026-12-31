@@ -37,7 +37,7 @@ with open(os.path.join(_APPS, "smoke-chat.desktop"), "w") as _entry:
                  f"Exec={_HOME}/smoke-chat %U\nIcon=dialog-information\n")
 
 from helloshard import (  # noqa: E402
-    apps, autostart, dns, events, finder, i18n, learned, memory, networks, problems, shaping,
+    apps, autostart, dns, dns_state, events, finder, i18n, learned, memory, networks, problems, shaping,
     signin, skiplist, updates)
 from helloshard.activity import LOG_MAX_ENTRIES  # noqa: E402
 import helloshard.server as server_module  # noqa: E402
@@ -340,21 +340,21 @@ def steps():
     session = w.proxy.started_at
     monitor = Gio.NetworkMonitor.get_default()
     for available in (False, True):
-        dns._cache_put("switch.test", "192.0.2.1", 600)
-        dns._neg_cache_put("absent.test", "nxdomain", 600)
+        dns_state.cache_put("switch.test", "192.0.2.1", 600)
+        dns_state.neg_cache_put("absent.test", "nxdomain", 600)
         monitor.emit("network-changed", available)
-        assert dns._cache_get("switch.test") is None
-        assert dns._neg_cache_get("absent.test") is None
-    dns._note_doh(False)
+        assert dns_state.cache_get("switch.test") is None
+        assert dns_state.neg_cache_get("absent.test") is None
+    dns_state.note_doh(False)
     offset = networks.suspended_seconds
     try:
         networks.suspended_seconds = lambda: offset() + 60
         w._tick()
-        assert dns.secure_dns_failures() == 0
+        assert dns_state.secure_dns_failures() == 0
     finally:
         networks.suspended_seconds = offset
         w._sleep_offset = offset()
-        dns.clear_caches()
+        dns_state.clear_caches()
     assert w.proxy.started_at == session and mode() == "'manual'"
 
     # A network with a sign-in page: offer ordinary DNS, never switch unasked.

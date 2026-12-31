@@ -12,31 +12,36 @@ import helloshard
 import helloshard.autostart as autostart
 import helloshard.diagnostics as diagnostics
 import helloshard.dns as dns
+import helloshard.dns_message as dns_message
+import helloshard.dns_plain as dns_plain
+import helloshard.dns_secure as dns_secure
+import helloshard.dns_state as dns_state
+import helloshard.routes as routes
 import helloshard.problems as kinds
 import helloshard.updates as updates
 import helloshard.events as events
 from helloshard.settings import default_settings
 
-_FAIL = (dns._DNS_TRANSPORT_FAIL, None)
+_FAIL = (dns_message.TRANSPORT_FAIL, None)
 
 
 def _block_secure_dns(monkeypatch, outcomes):
     """Secure DNS gives `outcomes` by record type. Records any ordinary DNS."""
     used = []
-    dns.clear_caches()
-    monkeypatch.setattr(dns, "_doh_lookup",
+    dns_state.clear_caches()
+    monkeypatch.setattr(dns_secure, "doh_lookup",
                         lambda host, name, *a, **k: outcomes[name])
-    for target in ("_resolve_via_public_udp", "_resolve_via_public_tcp"):
-        monkeypatch.setattr(dns, target, lambda *a, _t=target, **k: used.append(_t))
+    for target in ("resolve_via_public_udp", "resolve_via_public_tcp"):
+        monkeypatch.setattr(dns_plain, target, lambda *a, _t=target, **k: used.append(_t))
     monkeypatch.setattr(dns, "_system_lookup",
                         lambda host: used.append("system") or "192.0.2.1")
-    monkeypatch.setattr(dns, "_skip_unroutable", lambda ip: False)
+    monkeypatch.setattr(routes, "skip_unroutable", lambda ip: False)
     return used
 
 
 def test_ordinary_dns_is_never_used_unless_allowed(monkeypatch):
     for outcomes in ({"A": _FAIL, "AAAA": _FAIL},
-                     {"A": (dns._DNS_NODATA, 30), "AAAA": _FAIL}):
+                     {"A": (dns_message.NODATA, 30), "AAAA": _FAIL}):
         for custom in (None, "https://dns.example/q"):
             used = _block_secure_dns(monkeypatch, outcomes)
             with pytest.raises(OSError):
@@ -48,7 +53,7 @@ def test_ordinary_dns_is_used_when_allowed(monkeypatch):
     used = _block_secure_dns(monkeypatch, {"A": _FAIL, "AAAA": _FAIL})
     assert dns.resolve_doh("a.example", True, queue.Queue(),
                            allow_fallback=True) == "192.0.2.1"
-    assert "_resolve_via_public_udp" in used and used[-1] == "system"
+    assert "resolve_via_public_udp" in used and used[-1] == "system"
 
 
 def test_a_custom_resolver_never_falls_back_even_when_allowed(monkeypatch):
@@ -71,18 +76,18 @@ def test_secure_dns_failures_are_counted_until_one_works(monkeypatch):
             raise replies[0]
         return 200, b"x" * 12
 
-    dns.clear_caches()
-    monkeypatch.setattr(dns, "DOH_SERVERS", ["https://192.0.2.1/q"])
-    monkeypatch.setattr(dns, "_fragmented_https_get", fake_get)
-    monkeypatch.setattr(dns, "_skip_unroutable", lambda ip: False)
-    monkeypatch.setattr(dns, "_parse_dns_response",
-                        lambda *_: (dns._DNS_OK, ("192.0.2.2", 60)))
+    dns_state.clear_caches()
+    monkeypatch.setattr(dns_secure, "DOH_SERVERS", ["https://192.0.2.1/q"])
+    monkeypatch.setattr(dns_secure, "_fragmented_https_get", fake_get)
+    monkeypatch.setattr(routes, "skip_unroutable", lambda ip: False)
+    monkeypatch.setattr(dns_message, "parse_response",
+                        lambda *_: (dns_message.OK, ("192.0.2.2", 60)))
     counts = []
     while replies:
-        dns._doh_lookup("a.example", "A", 1, queue.Queue())
-        counts.append(dns.secure_dns_failures())
+        dns_secure.doh_lookup("a.example", "A", 1, queue.Queue())
+        counts.append(dns_state.secure_dns_failures())
         replies.pop(0)
-    dns.clear_caches()
+    dns_state.clear_caches()
     assert counts == [1, 2, 0]
 
 

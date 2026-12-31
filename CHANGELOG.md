@@ -15,6 +15,7 @@ to keep existing installations working.
   trips. It now takes a connection that another lookup is done with if that is
   ready first, and HelloShard keeps up to 12 of them for the next page, not 4.
   Right after a pause nothing changes.
+- The code that looks names up is split into smaller files. It works as before.
 
 ## 2.33.1 — 2026-12-31
 

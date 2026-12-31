@@ -7,12 +7,12 @@ import time
 
 import pytest
 
-from helloshard import dns, proxy
+from helloshard import dns, dns_rules, dns_secure, dns_state, proxy, routes
 
 
 @pytest.fixture
 def resolver(monkeypatch):
-    dns.clear_caches()
+    dns_state.clear_caches()
     calls = []
     answers = {1: ["127.0.0.2"], 28: ["::1"]}
 
@@ -28,10 +28,10 @@ def resolver(monkeypatch):
             packet += b"\xc0\x0c" + query[-4:] + struct.pack("!IH", 60, len(raw)) + raw
         return 200, packet
 
-    monkeypatch.setattr(dns, "_fragmented_https_get", reply)
-    monkeypatch.setattr(dns, "_family_usable", lambda family: True)
+    monkeypatch.setattr(dns_secure, "_fragmented_https_get", reply)
+    monkeypatch.setattr(routes, "family_usable", lambda family: True)
     yield calls, answers
-    dns.clear_caches()
+    dns_state.clear_caches()
 
 
 def connect(server):
@@ -62,7 +62,7 @@ def test_refusal_uses_cached_second_address(resolver, monkeypatch):
 @pytest.mark.parametrize("ipv4_route", [True, False])
 def test_ipv6_after_ipv4_refusal_or_missing_route(resolver, monkeypatch, ipv4_route):
     calls, _ = resolver
-    monkeypatch.setattr(dns, "_family_usable", lambda f: ipv4_route or f == socket.AF_INET6)
+    monkeypatch.setattr(routes, "family_usable", lambda f: ipv4_route or f == socket.AF_INET6)
     try:
         server = socket.create_server(("::1", 0), family=socket.AF_INET6)
     except OSError:
@@ -91,7 +91,7 @@ def test_stalled_primary_does_not_consume_whole_deadline(resolver, monkeypatch):
 
 def test_literal_and_hosts_entries_stay_pinned(resolver, monkeypatch):
     calls, _ = resolver
-    monkeypatch.setattr(dns, "_hosts_names", lambda: {"local.test": "127.0.0.1"})
+    monkeypatch.setattr(dns_rules, "hosts_names", lambda: {"local.test": "127.0.0.1"})
     for host in ("local.test", "127.0.0.1"):
         assert dns.connection_targets(host, True, queue.Queue(), None, False) == (
             ("127.0.0.1",), False)
