@@ -11,7 +11,7 @@
 ![Ubuntu 24.04 and 26.04, or Flatpak](https://img.shields.io/badge/Ubuntu-24.04_|_26.04_|_Flatpak-fa675a)
 ![GTK 4](https://img.shields.io/badge/GTK_4-libadwaita-fa675a)
 
-[**Download**](https://github.com/SpiderX09/HelloShard/releases/latest) · [Guide](docs/guide.md) · [Changelog](CHANGELOG.md)
+[**Install**](#install) · [Releases](https://github.com/SpiderX09/HelloShard/releases/latest) · [Guide](docs/guide.md) · [Changelog](CHANGELOG.md)
 
 <picture>
   <source media="(prefers-color-scheme: dark)" srcset="docs/images/home-dark.png">
@@ -52,17 +52,21 @@ HelloShard runs a small proxy on your own computer that splits that message, so 
 
 ## Install
 
-HelloShard needs a GNOME desktop.
+HelloShard needs a GNOME desktop. It is tested on Ubuntu 24.04 and 26.04. On other distributions with GNOME the Flatpak should work too, but nobody has confirmed it yet: [tell us](https://github.com/SpiderX09/HelloShard/issues) how it goes.
 
 ### Ubuntu 24.04 or 26.04
 
 Download `helloshard-linux_2.33.1_all.deb` from [Releases](https://github.com/SpiderX09/HelloShard/releases/latest), then run:
 
 ```sh
-sudo apt install "$HOME/Downloads/helloshard-linux_2.33.1_all.deb"
+sudo apt install "$(xdg-user-dir DOWNLOAD)/helloshard-linux_2.33.1_all.deb"
 ```
 
-Open **HelloShard** from your apps and press the power button.
+The command finds your downloads folder whatever your language calls it. If apt ends with a note about a download "performed unsandboxed", the installation still worked: apt only read the file from your home folder.
+
+Open **HelloShard** from your apps and press the power button. Then load the blocked page again.
+
+**The Quick Settings toggle** is off at first. Log out and back in, then [turn it on](docs/guide.md#quick-settings-toggle).
 
 **Updates through APT.** The package adds HelloShard's signed apt repository, so new versions arrive with your other software updates. To get only manual updates instead, delete `/etc/apt/sources.list.d/helloshard.sources`.
 
@@ -76,13 +80,15 @@ sudo apt purge helloshard-linux
 
 ### Other distributions: Flatpak
 
-On Fedora, Debian, Linux Mint, Arch and others with GNOME, use the Flatpak. Download `helloshard-linux_2.33.1_x86_64.flatpak` from [Releases](https://github.com/SpiderX09/HelloShard/releases/latest), then run:
+On Fedora, Debian, Arch and others, with the GNOME desktop on a 64-bit Intel or AMD computer, use the Flatpak. If you do not have the `flatpak` command yet, [set it up](https://flathub.org/setup) first. Download `helloshard-linux_2.33.1_x86_64.flatpak` from [Releases](https://github.com/SpiderX09/HelloShard/releases/latest), then run:
 
 ```sh
-flatpak install --user "$HOME/Downloads/helloshard-linux_2.33.1_x86_64.flatpak"
+flatpak install --user "$(xdg-user-dir DOWNLOAD)/helloshard-linux_2.33.1_x86_64.flatpak"
 ```
 
-HelloShard needs GNOME's shared runtime, which comes from Flathub, the main Flatpak store; HelloShard itself is not on Flathub. Flatpak usually offers to add Flathub while installing. If it says the runtime cannot be found instead, add Flathub first: `flatpak remote-add --user --if-not-exists flathub https://dl.flathub.org/repo/flathub.flatpakrepo`.
+The file is small, but HelloShard needs GNOME's shared runtime and graphics drivers, which other Flatpak apps use too. If you have none yet, the first installation downloads up to 1.2 GB, or 1.6 GB with an Nvidia graphics card, and takes a few gigabytes on your disk. They come from Flathub, the main Flatpak store; HelloShard itself is not on Flathub. Flatpak usually offers to add Flathub while installing. If it says the runtime cannot be found instead, add Flathub first: `flatpak remote-add --user --if-not-exists flathub https://dl.flathub.org/repo/flathub.flatpakrepo`.
+
+Open **HelloShard** from your apps and press the power button. Then load the blocked page again. If HelloShard is missing from your apps, log out and back in.
 
 The Flatpak does not update itself: the app tells you when a new version is out, and you install the new file the same way. Install either the Flatpak or the deb, not both; if both are installed, only one can run at a time.
 
@@ -104,3 +110,5 @@ The [guide](docs/guide.md#source-layout) explains how the code is laid out. Bug 
 ## Credits
 
 HelloShard's proxy engine builds on [SNIper by Reuzola](https://github.com/Reuzola/SNIper). Both are released under the [MIT License](LICENSE).
+
+The code, the tests and most of the texts are written by an AI assistant, [Claude](https://claude.ai). SpiderX09 decides what HelloShard does, tests it and uses it.

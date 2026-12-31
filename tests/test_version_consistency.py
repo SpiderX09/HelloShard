@@ -74,3 +74,10 @@ def test_dns_imports_first_without_a_circular_import(name):
     proc = subprocess.run([sys.executable, "-c", code], env=dict(os.environ, PYTHONPATH=_SRC),
                           stdout=subprocess.PIPE, stderr=subprocess.PIPE, timeout=60)
     assert proc.returncode == 0, proc.stderr
+
+
+def test_install_commands_find_the_downloads_folder_in_every_language():
+    """It is called Загрузки, Descargas or 下载 on a desktop in those languages."""
+    commands = re.findall(r"^.*(?:apt|flatpak) install .*helloshard-linux_.*$", _read("README.md"), re.M)
+    assert len(commands) == 2
+    assert all('"$(xdg-user-dir DOWNLOAD)/helloshard-linux_' in command for command in commands)

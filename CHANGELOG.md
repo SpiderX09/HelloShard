@@ -20,6 +20,14 @@ to keep existing installations working.
   been moved to the disk.
 - The code that looks names up is split into smaller files. It works as before.
 
+### Project
+
+- The commands in the README's installation steps find your downloads folder in
+  every language. Before, they failed where it is not called "Downloads".
+- The README says what is tested, how much the Flatpak downloads, that the Quick
+  Settings toggle is off at first, and that an AI assistant writes the code. The
+  notes of a release say which file to choose.
+
 ## 2.33.1 — 2026-12-31
 
 ### Fixed
