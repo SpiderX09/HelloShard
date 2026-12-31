@@ -15,6 +15,9 @@ to keep existing installations working.
   trips. It now takes a connection that another lookup is done with if that is
   ready first, and HelloShard keeps up to 12 of them for the next page, not 4.
   Right after a pause nothing changes.
+- **Copy diagnostics** counts memory that Linux moved to swap, and says how much
+  that is. Before, HelloShard seemed to use less memory when part of it had only
+  been moved to the disk.
 - The code that looks names up is split into smaller files. It works as before.
 
 ## 2.33.1 — 2026-12-31

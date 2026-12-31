@@ -56,13 +56,18 @@ def _duration(seconds):
 
 
 def _measure():
-    """(memory now, most memory so far, threads, open files) of HelloShard, or
-    None. Memory is in MB."""
+    """(memory now, how much of it is in swap, most memory so far, threads, open
+    files) of HelloShard, or None. Memory is in MB. Linux counts what it swapped
+    out apart, and leaves it out of the most."""
     try:
         status = Path("/proc/self/status").read_text(encoding="ascii", errors="replace")
         fields = dict(line.split(":", 1) for line in status.splitlines() if ":" in line)
-        now, most = (int(fields[name].split()[0]) // 1024 for name in ("VmRSS", "VmHWM"))
-        return now, max(now, most), int(fields["Threads"]), len(os.listdir("/proc/self/fd"))
+        fields.setdefault("VmSwap", "0 kB")
+        here, most, swapped = (int(fields[name].split()[0])
+                               for name in ("VmRSS", "VmHWM", "VmSwap"))
+        now = here + swapped
+        return (now // 1024, swapped // 1024, max(now, most) // 1024, int(fields["Threads"]),
+                len(os.listdir("/proc/self/fd")))
     except (OSError, ValueError, KeyError, IndexError):
         return None
 
@@ -76,7 +81,7 @@ class Usage:
 
     def __init__(self):
         self._began = self._looked = time.monotonic()
-        self._threads = self._files = 0
+        self._most = self._threads = self._files = 0
         self._early = None
 
     def sample(self, connections=0):
@@ -90,21 +95,22 @@ class Usage:
     def _look(self, now, connections=None):
         found = _measure()
         if found is not None:
-            memory, _most, threads, files = found
+            memory, swapped, most, threads, files = found
+            self._most = max(self._most, most)
             self._threads = max(self._threads, threads)
             self._files = max(self._files, files)
             if (self._early is None and connections is not None
                     and now - self._began >= self.EARLY):
-                self._early = connections, memory, threads, files
+                self._early = connections, memory, threads, files, swapped
         return found
 
     def lines(self):
         found = self._look(time.monotonic())
         if found is None:
             return ["Resources: unknown"]
-        memory, most, threads, files = found
-        lines = [f"Resources: {self._shown(memory, threads, files)}",
-                 f"Resources at most: {self._shown(most, self._threads, self._files)}"]
+        memory, swapped, _most, threads, files = found
+        lines = [f"Resources: {self._shown(memory, threads, files, swapped)}",
+                 f"Resources at most: {self._shown(self._most, self._threads, self._files)}"]
         if self._early is not None:
             connections, *early = self._early
             lines.append(f"Resources {self.EARLY // 60} min after launch: "
@@ -112,8 +118,9 @@ class Usage:
         return lines
 
     @staticmethod
-    def _shown(memory, threads, files):
-        return f"{memory} MB memory, {threads} threads, {files} open files"
+    def _shown(memory, threads, files, swapped=0):
+        in_swap = f" ({swapped} MB of it in swap)" if swapped else ""
+        return f"{memory} MB memory{in_swap}, {threads} threads, {files} open files"
 
 
 def _health(health):
