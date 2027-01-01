@@ -127,11 +127,6 @@ def everything(sites, local):
     return list(dict.fromkeys(entries))
 
 
-def gnome_hosts(original, sites, local):
-    """GNOME's ignore-hosts while HelloShard is on: what was there, plus ours."""
-    return list(dict.fromkeys(list(original) + everything(sites, local)))
-
-
 def no_proxy(entries):
     """`entries` from everything(), for the no_proxy variable. Most tools read
     a name there as itself and its subdomains, and some cannot read networks,

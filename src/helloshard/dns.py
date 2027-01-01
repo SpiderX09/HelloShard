@@ -54,7 +54,7 @@ def _no_route_error(hostname, ip):
     distinct from the authoritative DNS negatives above: the resolver's answer
     was legitimate — the address simply cannot be reached from here. Raising it
     lets the caller fail fast with a defined "no reachable address" instead of
-    committing a socket that is guaranteed to raise WSAENETUNREACH mid-connect.
+    committing a socket that is guaranteed to raise ENETUNREACH mid-connect.
     It never feeds back into a resolution-trust decision and never triggers an
     unverified re-query."""
     family = "IPv6" if ":" in ip else "IPv4"
@@ -84,7 +84,7 @@ def _routable_or_raise(hostname, ip, log_q):
     an AAAA-only host on an IPv4-only network. This makes target-address
     selection route-aware so an unreachable family is never committed to a
     socket: the caller gets a prompt "no reachable address" instead of a
-    mid-connect WSAENETUNREACH (WinError 10051) that would otherwise escape.
+    mid-connect ENETUNREACH that would otherwise escape.
 
     This is a transport-reachability check only. It consults the same route
     probe used to skip unroutable resolver endpoints — never the DNS-trust
