@@ -30,6 +30,9 @@ to keep existing installations working.
 
 ### Project
 
+- A release is published only after the maintainer has approved it on GitHub. The
+  key that signs updates cannot be read without that approval, and a wrong key
+  stops a release before anything is published.
 - The guide says that HelloShard does not work through another proxy, and that
   sites without IPv6 do not open on IPv6-only networks while Secure DNS is on.
 - The commands in the README's installation steps find your downloads folder in
