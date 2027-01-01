@@ -12,7 +12,7 @@ from helloshard import dns_state
 # connect() on a datagram socket sends no packets — it only asks the kernel to
 # pick a route and a source address — so the probe is free and silent. On an
 # IPv4-only host this lets the resolver skip the IPv6 DoH/DNS endpoints
-# instead of collecting a WSAENETUNREACH from each of them on every pass.
+# instead of collecting an ENETUNREACH from each of them on every pass.
 # Cached and re-probed on a coarse timer so a host that gains or loses a
 # family is noticed without paying the syscall on every lookup.
 _FAMILY_PROBE_ADDR = {

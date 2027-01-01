@@ -15,6 +15,7 @@ from __future__ import annotations
 import os
 import re
 import shlex
+import shutil
 import subprocess
 import time
 from dataclasses import dataclass
@@ -161,7 +162,7 @@ def is_chromium(exec_line):
         (a for a in args[1:] if "=" not in a and not a.startswith("-")), "")
     if Path(program).name in _CHROMIUM_NAMES:
         return True
-    found = shutil_which(program)
+    found = shutil.which(program)
     if found is None:
         return False
     real = Path(found).resolve()
@@ -169,16 +170,6 @@ def is_chromium(exec_line):
         return True
     return any(_looks_like_chromium(Path(p).resolve().parent)
                for p in _programs_in_script(real) if Path(p).exists())
-
-
-def shutil_which(program):
-    if "/" in program:
-        return program if os.access(program, os.X_OK) else None
-    for directory in os.environ.get("PATH", "").split(os.pathsep):
-        candidate = Path(directory or ".") / program
-        if candidate.is_file() and os.access(candidate, os.X_OK):
-            return str(candidate)
-    return None
 
 
 # ── Launcher files ──────────────────────────────────────────────────────────

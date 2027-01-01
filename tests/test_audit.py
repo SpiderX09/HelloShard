@@ -158,8 +158,8 @@ def test_a_site_with_broken_dns_is_not_a_blocked_resolver(resolvers, monkeypatch
 
 def test_a_second_resolver_may_know_better(resolvers):
     answers, _asked = resolvers
-    answers.update({"1.1.1.1": 2, "*": ["192.0.2.7"]})
-    assert dns.resolve_doh("picky.test", True, queue.Queue()) == "192.0.2.7"
+    answers.update({"1.1.1.1": 2, "*": ["8.8.8.8"]})
+    assert dns.resolve_doh("picky.test", True, queue.Queue()) == "8.8.8.8"
 
 
 def test_only_one_lookup_tests_a_blocked_resolver_again(resolvers, monkeypatch):

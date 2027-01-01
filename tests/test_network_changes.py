@@ -7,13 +7,16 @@ import time
 
 import pytest
 
-from helloshard import dns, dns_message, dns_plain, dns_secure, dns_state, proxy, routes
+from helloshard import (dns, dns_message, dns_plain, dns_rules, dns_secure, dns_state,
+                        proxy, routes)
 
 
 @pytest.fixture(autouse=True)
 def reset(monkeypatch):
     dns_state.clear_caches()
     monkeypatch.setattr(routes, "skip_unroutable", lambda _: False)
+    # Some computers really have one of the made-up addresses used here.
+    monkeypatch.setattr(dns_rules, "_is_this_computer", lambda _: False)
     yield
     dns_state.clear_caches()
 

@@ -30,6 +30,9 @@ to keep existing installations working.
 
 ### Project
 
+- GitHub's build steps use their current versions, as the old ones needed a
+  version of Node.js that is no longer supported. The tests also pass on a
+  computer that has one of their made-up addresses, and unused code is gone.
 - A release is published only after the maintainer has approved it on GitHub. The
   key that signs updates cannot be read without that approval, and a wrong key
   stops a release before anything is published.

@@ -17,6 +17,7 @@ import json
 import os
 from pathlib import Path
 import select
+import shutil
 import subprocess
 import sys
 import tempfile
@@ -116,17 +117,8 @@ def _ensure_gnome():
     desktops = os.environ.get("XDG_CURRENT_DESKTOP", "").lower().replace(";", ":").split(":")
     if "gnome" not in desktops:
         raise RuntimeError("This first Linux version supports GNOME desktop sessions only.")
-    if not shutil_which("gsettings"):
+    if not shutil.which("gsettings"):
         raise RuntimeError("gsettings is missing; install the GNOME settings tools.")
-
-
-def shutil_which(name):
-    # Avoid another dependency in the portable Python build.
-    for directory in os.environ.get("PATH", "").split(os.pathsep):
-        candidate = Path(directory or ".") / name
-        if candidate.is_file() and os.access(candidate, os.X_OK):
-            return str(candidate)
-    return None
 
 
 def _get(schema, key):
