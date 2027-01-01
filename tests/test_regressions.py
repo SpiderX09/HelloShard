@@ -325,12 +325,12 @@ def test_local_names_use_the_system_resolver(tmp_path, monkeypatch):
     hosts.write_text("::1 dev.example.com\n10.0.0.5 dev.example.com # note\n")
     monkeypatch.setattr(dns_rules, "_HOSTS_FILE", str(hosts))
     monkeypatch.setattr(dns, "_system_lookup", lambda host: "system")
-    monkeypatch.setattr(dns, "_resolve_name", lambda *a, **k: "192.0.2.9")
+    monkeypatch.setattr(dns, "_resolve_name", lambda *a, **k: "8.8.8.8")
     monkeypatch.setattr(routes, "skip_unroutable", lambda ip: False)
     resolve = lambda host: dns.resolve_doh(host, True, queue.Queue())  # noqa: E731
     assert resolve("dev.example.com") == "10.0.0.5"
     assert resolve("router") == resolve("nas.local") == resolve("tv.lan") == "system"
-    assert resolve("example.com") == "192.0.2.9"
+    assert resolve("example.com") == "8.8.8.8"
 
 
 def test_doh_url_validation():

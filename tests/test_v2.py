@@ -14,6 +14,7 @@ import helloshard.diagnostics as diagnostics
 import helloshard.dns as dns
 import helloshard.dns_message as dns_message
 import helloshard.dns_plain as dns_plain
+import helloshard.dns_rules as dns_rules
 import helloshard.dns_secure as dns_secure
 import helloshard.dns_state as dns_state
 import helloshard.routes as routes
@@ -36,6 +37,8 @@ def _block_secure_dns(monkeypatch, outcomes):
     monkeypatch.setattr(dns, "_system_lookup",
                         lambda host: used.append("system") or "192.0.2.1")
     monkeypatch.setattr(routes, "skip_unroutable", lambda ip: False)
+    # Some computers really have the made-up address above.
+    monkeypatch.setattr(dns_rules, "_is_this_computer", lambda ip: False)
     return used
 
 
