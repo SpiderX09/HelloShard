@@ -1,5 +1,6 @@
 name: Release
-# Push a tag such as v2.0.0 to test, build and publish that version.
+# Push a tag such as v2.0.0 to test that version. Once its release is approved
+# on GitHub, it is built and published.
 on:
   push:
     tags: ["v[0-9]+.[0-9]+.[0-9]+"]
@@ -11,6 +12,9 @@ jobs:
   release:
     needs: test
     runs-on: ubuntu-latest
+    # Waits here for approval. The signing key is kept in this environment, so
+    # no other job, and no run that was not approved, can read it.
+    environment: release
     permissions:
       contents: write
     steps:
@@ -22,31 +26,10 @@ jobs:
         run: |
           version="$(sed -n 's/^Version: //p' packaging/debian/control)"
           test "v$version" = "$GITHUB_REF_NAME"
-      - name: Build and publish
-        env:
-          GH_TOKEN: ${{ github.token }}
-        run: |
-          bash packaging/build-deb.sh
-          version="${GITHUB_REF_NAME#v}"
-          awk -v v="## $version " 'index($0, v) == 1 {on=1; next} /^## / {on=0} on' \
-            CHANGELOG.md > notes.md
-          test -s notes.md
-          flatpak="dist/helloshard-linux_${version}_x86_64.flatpak"
-          mv helloshard.flatpak "$flatpak"
-          {
-            # Whoever comes here first sees two files and no word about them.
-            printf '\n### Which file?\n\n'
-            printf -- '- **Ubuntu 24.04 or 26.04:** the `.deb` file\n'
-            printf -- '- **Other distributions with GNOME:** the `.flatpak` file\n\n'
-            printf '[How to install it](https://github.com/%s#install)\n' "$GITHUB_REPOSITORY"
-            printf '\n### SHA-256\n\n'
-            for file in dist/*.deb "$flatpak"; do
-              printf -- '- `%s`: `%s`\n' "$(basename "$file")" "$(sha256sum "$file" | cut -d" " -f1)"
-            done
-          } >> notes.md
-          gh release create "$GITHUB_REF_NAME" dist/*.deb "$flatpak" --verify-tag \
-            --title "HelloShard $version" --notes-file notes.md
+      - name: Build the package
+        run: bash packaging/build-deb.sh
       - name: Build the signed apt repository
+        # Before anything is published: a missing or wrong key stops here.
         env:
           APT_SIGNING_KEY: ${{ secrets.APT_SIGNING_KEY }}
         run: |
@@ -66,6 +49,29 @@ jobs:
           python3 packaging/apt/build-repo.py flat dist/*.deb --key "$key" --flat
           cp packaging/apt/helloshard-archive-keyring.asc flat/
           rm -rf "$GNUPGHOME"
+      - name: Publish the release
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          version="${GITHUB_REF_NAME#v}"
+          awk -v v="## $version " 'index($0, v) == 1 {on=1; next} /^## / {on=0} on' \
+            CHANGELOG.md > notes.md
+          test -s notes.md
+          flatpak="dist/helloshard-linux_${version}_x86_64.flatpak"
+          mv helloshard.flatpak "$flatpak"
+          {
+            # Whoever comes here first sees two files and no word about them.
+            printf '\n### Which file?\n\n'
+            printf -- '- **Ubuntu 24.04 or 26.04:** the `.deb` file\n'
+            printf -- '- **Other distributions with GNOME:** the `.flatpak` file\n\n'
+            printf '[How to install it](https://github.com/%s#install)\n' "$GITHUB_REPOSITORY"
+            printf '\n### SHA-256\n\n'
+            for file in dist/*.deb "$flatpak"; do
+              printf -- '- `%s`: `%s`\n' "$(basename "$file")" "$(sha256sum "$file" | cut -d" " -f1)"
+            done
+          } >> notes.md
+          gh release create "$GITHUB_REF_NAME" dist/*.deb "$flatpak" --verify-tag \
+            --title "HelloShard $version" --notes-file notes.md
       - name: Update the apt release
         env:
           GH_TOKEN: ${{ github.token }}
