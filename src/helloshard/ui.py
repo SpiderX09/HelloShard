@@ -381,6 +381,8 @@ class Window(ActivityPage, SettingsPage, SkipListGroup, AppsGroup, FindWhatWorks
         self.running_with = wanted
         self.restore_failed = False
         self._set_state(ON)
+        if self.proxy.replaced_proxy:
+            self._toast(_("Your own proxy is paused"), seconds=8)
         self._ask_for_login_entry()
         if self._update_check_failed:
             self._check_updates()       # GitHub may be reachable through the proxy

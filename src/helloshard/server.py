@@ -176,6 +176,7 @@ class ProxyServer:
         self.log_q    = ActivityBuffer()
         self.port     = None
         self.addr     = None
+        self.replaced_proxy = False  # whether Start set the user's own proxy aside
         self.started_at = None       # time.monotonic() of the last Start
         self._slept_before = 0.0     # networks.suspended_seconds() then
         self.skip     = skiplist.everything((), True)
@@ -262,7 +263,7 @@ class ProxyServer:
                 # Serve the port first, so clients are never pointed at a port
                 # nobody accepts on.
                 thread.start()
-                old_a = self._apply_system_proxy()
+                self.replaced_proxy = self._apply_system_proxy()
             except BaseException:
                 self._abort_start(sock)
                 raise
@@ -273,7 +274,7 @@ class ProxyServer:
             self.started_at = time.monotonic()
             self._slept_before = networks.suspended_seconds()
             self.log_q.put(events.make("method", method=shaping.name(method, frag)))
-            if old_a:
+            if self.replaced_proxy:
                 self.log_q.put(events.make("proxy_replaced"))
             if doh_url:
                 self.log_q.put(events.make("custom_dns"))
@@ -308,8 +309,7 @@ class ProxyServer:
     def _apply_system_proxy(self):
         """Apply the local listener to the current user's GNOME settings."""
         with self._sys_lock:
-            old_a = proxy_enable(self.addr, self.skip)
-            return old_a
+            return proxy_enable(self.addr, self.skip)
 
     def set_skip(self, entries):
         """The sites that skip HelloShard, as skiplist.everything() gives

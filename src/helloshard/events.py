@@ -40,9 +40,10 @@ MESSAGES = {
     "custom_dns": Message("INFO", "Custom secure DNS endpoint selected; no DNS fallback.",
                           N_("Secure DNS uses only your custom resolver")),
     "proxy_replaced": Message(
-        "WARNING", "An automatic proxy configuration was active; it has been "
+        "WARNING", "Another proxy configuration was active; it has been "
         "temporarily disabled and will be restored on stop.",
-        N_("Your automatic proxy setting is paused, and returns when the proxy stops"),
+        N_("Your own proxy setting is paused until you turn HelloShard off. If your network "
+           "needs it, sites will not open until then."),
         problem=problems.PROXY_REPLACED),
     "stopped": Message("INFO", "Proxy stopped. GNOME desktop proxy restored.",
                        N_("Stopped, and your proxy settings were restored"), "OK"),

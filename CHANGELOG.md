@@ -8,6 +8,14 @@ to keep existing installations working.
 
 ## Unreleased
 
+### Fixed
+
+- **HelloShard says when it pauses a proxy of your own.** If GNOME was already
+  using a proxy that you or your company had entered, HelloShard took its place
+  without a word, and on a network that needs that proxy no site opened. The same
+  went for **Automatic** without an address. Home and Activity now say so. As
+  before, your setting returns when you turn HelloShard off.
+
 ### Changed
 
 - **Pages that need many new names at once start sooner.** Each secure DNS lookup
@@ -22,6 +30,8 @@ to keep existing installations working.
 
 ### Project
 
+- The guide says that HelloShard does not work through another proxy, and that
+  sites without IPv6 do not open on IPv6-only networks while Secure DNS is on.
 - The commands in the README's installation steps find your downloads folder in
   every language. Before, they failed where it is not called "Downloads".
 - The README says what is tested, how much the Flatpak downloads, that the Quick

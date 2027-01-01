@@ -8,6 +8,7 @@ import pytest
 
 from helloshard import (
     apps, dns, dns_rules, dns_secure, dns_state, events, finder, i18n, linuxproxy, proxy, skiplist)
+from helloshard.server import ProxyServer
 from test_apps import FakeInfo
 from test_regressions import _client, _fake_gsettings, _read_until_closed, _serve
 
@@ -127,6 +128,31 @@ def test_another_local_proxy_keeps_its_host(tmp_path, monkeypatch):
     assert values[f"{ROOT}|mode"] == "'manual'"
     assert (values[f"{ROOT}.http|host"], values[f"{ROOT}.http|port"]) == ("'127.0.0.1'", "10808")
     assert values[f"{ROOT}.https|host"] == "''"        # HelloShard's own never stays
+
+
+@pytest.mark.parametrize("own, paused", [
+    ({"mode": "'manual'", "http|host": "'proxy.work'", "http|port": "3128"}, True),
+    ({"mode": "'manual'", "socks|host": "'127.0.0.1'", "socks|port": "1080"}, True),
+    ({"mode": "'auto'", "autoconfig-url": "'https://proxy.work/wpad.dat'"}, True),
+    ({"mode": "'auto'"}, True),             # GNOME then looks for one by itself
+    ({"mode": "'manual'"}, False),          # switched on, but nothing entered
+    ({"mode": "'none'", "http|host": "'proxy.work'", "http|port": "3128"}, False),
+])
+def test_start_says_that_your_own_proxy_is_paused(tmp_path, monkeypatch, own, paused):
+    # Set aside without a word, it left people offline where a network needs it.
+    values, _order = _fake_gsettings(tmp_path, monkeypatch, **{
+        f"{ROOT}.{key}" if "|" in key else f"{ROOT}|{key}": value for key, value in own.items()})
+    before = values.copy()
+    server = ProxyServer()
+    server.start(0, 2, True)
+    try:
+        said = [event for event, _count in server.log_q.drain(20)[1]]
+        assert (events.make("proxy_replaced") in said) == paused
+        assert server.replaced_proxy == paused
+        assert not any("proxy.work" in str(event) for event in said)
+    finally:
+        server.stop()
+    assert values == before
 
 
 def test_half_a_proxy_is_not_left_on(tmp_path, monkeypatch):
