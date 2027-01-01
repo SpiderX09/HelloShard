@@ -407,7 +407,7 @@ def test_a_leftover_of_our_own_is_never_restored(tmp_path, monkeypatch):
     values, _order = _fake_gsettings(tmp_path, monkeypatch, **{
         f"{root}|mode": "'manual'", f"{root}.http|host": "'127.0.0.1'",
         f"{root}.http|port": "8881"})
-    linuxproxy.proxy_enable("127.0.0.1:8881")
+    assert not linuxproxy.proxy_enable("127.0.0.1:8881"), "it is nobody's own proxy"
     linuxproxy.proxy_restore()
     assert values[f"{root}|mode"] == "'none'"
 

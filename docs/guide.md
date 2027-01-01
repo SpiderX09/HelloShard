@@ -191,6 +191,8 @@ If nothing is offered, your desktop may not check for sign-in pages. Choose **Si
 - **It is not a VPN.** It does not hide your IP address or add encryption.
 - **It will not beat every filter.** It helps against filters that read the site name from the first packets. Splitting cannot help if all available addresses are blocked, the filter reassembles the whole handshake, or the network cuts connections off after a certain amount of data. A connection test cannot prove which filter, if any, is involved.
 - **Only apps that use the GNOME proxy settings are covered.** Some apps ignore them or have their own.
+- **It does not work through another proxy.** Some company and school networks only let you out through their own. There, sites do not open while HelloShard is on.
+- **On an IPv6-only network, sites that have only an IPv4 address do not open while Secure DNS is on.** Such a network reaches them through addresses that its own DNS makes up, which secure DNS does not know. This is rare on a desktop, and so far only simulated. If you accept that the network can read and alter your lookups, turn Secure DNS off there.
 - **Browsers stop encrypting site names themselves.** Some sites, many of them behind Cloudflare, support Encrypted Client Hello, which hides the name completely. Chromium and Firefox use it when they look up a site themselves, but not through a proxy, where HelloShard does the lookup. Splitting hides the name only from filters that do not put it back together. If such a site opens without HelloShard, let it [skip HelloShard](#sites-that-skip-helloshard).
 - **Many tabs can wait for each other.** Chrome and other Chromium browsers open at most 32 connections through a proxy by default. If many tabs hold connections open, new pages may wait.
 - **HelloShard serves 256 connections at a time.** When all are taken and another arrives, it ends the one that has been silent the longest, if that is at least a minute.
@@ -202,6 +204,8 @@ Rules about getting around network filters differ by place and by network. Check
 ## Troubleshooting
 
 **A site is still blocked.** Press **Site Still Blocked?** on Home and test the site. With Automatic, HelloShard remembers the method that works; with another method, switch to the one it suggests. Then restart the browser. See the [results guide](#find-what-works) for the next step.
+
+**No site opens while HelloShard is on, but they do when it is off.** If Activity says that your own proxy setting is paused, your network may only let you out through that proxy. HelloShard cannot be used there.
 
 **Pages start to load and then stop.** If Activity says that a connection stopped partway, the site answered but the rest was lost on the way. Your network may be cutting connections off. No method in HelloShard is known to get past that.
 
@@ -229,6 +233,8 @@ sudo apt -o Acquire::https::Proxy=http://127.0.0.1:8881 install --only-upgrade h
 ## What it changes on your computer
 
 While on, HelloShard sets your user's GNOME HTTP and HTTPS proxy to its own address, empties the FTP and SOCKS proxy, and adds its exceptions to GNOME's list of hosts that skip the proxy. It empties those two because it serves neither, and because GNOME's manual proxy mode would otherwise send some traffic, such as Firefox's WebSockets, to whatever proxy another program left there. It first records the old values. When you turn it off, quit, or log out, it puts back each one that nothing else has changed since. A different proxy that you set up in GNOME's settings meanwhile stays on.
+
+If GNOME was already using a proxy, entered by hand or set to **Automatic**, HelloShard pauses it and says so on Home and in Activity. HelloShard connects directly, not through that proxy. Your setting returns when you turn HelloShard off.
 
 While the proxy is on, a helper waits for HelloShard to exit. If the app crashes, the helper tries to restore your previous settings immediately. It needs no administrator privileges and makes no network requests. On a clean stop it exits after restoration.
 

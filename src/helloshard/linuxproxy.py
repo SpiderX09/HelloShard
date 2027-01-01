@@ -77,6 +77,7 @@ _TOUCH = (
     (_ROOT, "ignore-hosts"),
 )
 _IGNORE = f"{_ROOT}|ignore-hosts"
+_PROXIES = tuple(f"{_ROOT}.{kind}" for kind in ("http", "https", "ftp", "socks"))
 # Keys that recovery files written by older versions do not have: such a
 # version left them alone, so there is nothing of theirs to put back.
 _ADDED_LATER = frozenset((
@@ -319,6 +320,12 @@ def acquire_app_lock():
     return True
 
 
+def _names_proxy(values, schemas):
+    """Whether any of `schemas` has both a host and a port in `values`."""
+    return any(values[f"{schema}|host"] != "''" and values[f"{schema}|port"] != "0"
+               for schema in schemas)
+
+
 def _restore_locked():
     data = _read_baseline()
     if data is None:
@@ -332,8 +339,7 @@ def _restore_locked():
     theirs = {ident.split("|")[0] for ident, value in live.items()
               if ident.split("|")[0] != _ROOT
               and value not in (original[ident], applied[ident])}
-    in_use = any(live[f"{schema}|host"] != "''" and live[f"{schema}|port"] != "0"
-                 for schema in theirs)
+    in_use = _names_proxy(live, theirs)
     changed = False
     for schema, key in _TOUCH:
         ident = f"{schema}|{key}"
@@ -353,7 +359,7 @@ def _restore_locked():
 def proxy_enable(addr, skip=()):
     """Apply a GNOME manual HTTP proxy after durably recording its baseline,
     with no FTP or SOCKS proxy. `skip` are the exceptions to add to GNOME's
-    own."""
+    own. Returns whether this set a proxy of the user's own aside."""
     _ensure_gnome()
     with _state_lock():
         _restore_locked()
@@ -384,8 +390,10 @@ def proxy_enable(addr, skip=()):
             # Restoring it later would leave GNOME on a dead proxy.
             original[f"{_ROOT}|mode"] = "'none'"
         applied[_IGNORE] = _ignore_hosts(original[_IGNORE], skip)
+        # Automatic needs no address: without one, GNOME looks for a proxy itself.
         old_mode = original[f"{_ROOT}|mode"]
-        old_autoconfig = original[f"{_ROOT}|autoconfig-url"]
+        replaced = old_mode == "'auto'" or (
+            old_mode == "'manual'" and _names_proxy(original, _PROXIES))
         data = {
             "version": _VERSION,
             "original": original,
@@ -412,8 +420,7 @@ def proxy_enable(addr, skip=()):
             except Exception:
                 pass
             raise RuntimeError(f"Could not apply the GNOME desktop proxy: {exc}") from exc
-        return (old_autoconfig[1:-1]
-                if old_mode == "'auto'" and len(old_autoconfig) >= 2 else None)
+        return replaced
 
 
 def proxy_update_skip(skip):

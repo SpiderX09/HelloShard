@@ -321,12 +321,35 @@ def steps():
     assert "private-query" not in w.row_dns.get_subtitle()
     w.set_url.set_text("")
 
+    # Your own proxy is set aside while on. Home says so, not only Activity.
+    own = Gio.Settings.new("org.gnome.system.proxy.http")
+    own.set_string("host", "proxy.work")
+    own.set_int("port", 3128)
+    Gio.Settings.new("org.gnome.system.proxy").set_string("mode", "manual")
+    Gio.Settings.sync()
+    toast, said = w._toast, []
+    w._toast = lambda text, seconds=4: said.append(text)
+    w.set_port.set_value(free_port())
+    w.lookup_action("toggle").activate(None)
+    yield from until(lambda: w.state == ui.ON)
+    assert said == [_("Your own proxy is paused")]
+    w._on_toggle()
+    yield from until(lambda: w.state == ui.OFF)
+    assert mode() == "'manual'" and own.get_string("host") == "proxy.work"
+    for key in ("host", "port"):
+        own.reset(key)
+    Gio.Settings.new("org.gnome.system.proxy").reset("mode")
+    Gio.Settings.sync()
+    said.clear()
+
     w.set_port.set_value(free_port())
     w.lookup_action("toggle").activate(None)
     assert not app.lookup_action("proxy").get_enabled()
     yield from until(lambda: w.state == ui.ON)
     assert app.lookup_action("proxy").get_enabled()
     assert mode() == "'manual'"
+    assert not said, "no proxy of your own was set"
+    w._toast = toast
     assert w.running_with.fallback is False, "ordinary DNS must be off by default"
 
     assert w.power.get_tooltip_text() == _("Stop Proxy")

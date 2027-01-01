@@ -28,7 +28,7 @@ _SHOWN = {
         ("INFO", "Secure DNS uses only your custom resolver"),
         None),
     "proxy_replaced": (
-        ("WARNING", "Your automatic proxy setting is paused, and returns when the proxy stops"),
+        ("WARNING", "Your own proxy setting is paused until you turn HelloShard off. If your network needs it, sites will not open until then."),
         None),
     "stopped": (
         ("OK", "Stopped, and your proxy settings were restored"),
@@ -217,7 +217,7 @@ _DETAILED = {
     "custom_dns": (
         "INFO", "Custom secure DNS endpoint selected; no DNS fallback."),
     "proxy_replaced": (
-        "WARNING", "An automatic proxy configuration was active; it has been temporarily disabled and will be restored on stop."),
+        "WARNING", "Another proxy configuration was active; it has been temporarily disabled and will be restored on stop."),
     "stopped": (
         "INFO", "Proxy stopped. GNOME desktop proxy restored."),
     "kept": (
