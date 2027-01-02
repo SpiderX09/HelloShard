@@ -56,10 +56,10 @@ HelloShard needs a GNOME desktop. It is tested on Ubuntu 24.04 and 26.04. On oth
 
 ### Ubuntu 24.04 or 26.04
 
-Download `helloshard-linux_2.33.1_all.deb` from [Releases](https://github.com/SpiderX09/HelloShard/releases/latest), then run:
+Download `helloshard-linux_2.34.0_all.deb` from [Releases](https://github.com/SpiderX09/HelloShard/releases/latest), then run:
 
 ```sh
-sudo apt install "$(xdg-user-dir DOWNLOAD)/helloshard-linux_2.33.1_all.deb"
+sudo apt install "$(xdg-user-dir DOWNLOAD)/helloshard-linux_2.34.0_all.deb"
 ```
 
 The command finds your downloads folder whatever your language calls it. If apt ends with a note about a download "performed unsandboxed", the installation still worked: apt only read the file from your home folder.
@@ -80,10 +80,10 @@ sudo apt purge helloshard-linux
 
 ### Other distributions: Flatpak
 
-On Fedora, Debian, Arch and others, with the GNOME desktop on a 64-bit Intel or AMD computer, use the Flatpak. If you do not have the `flatpak` command yet, [set it up](https://flathub.org/setup) first. Download `helloshard-linux_2.33.1_x86_64.flatpak` from [Releases](https://github.com/SpiderX09/HelloShard/releases/latest), then run:
+On Fedora, Debian, Arch and others, with the GNOME desktop on a 64-bit Intel or AMD computer, use the Flatpak. If you do not have the `flatpak` command yet, [set it up](https://flathub.org/setup) first. Download `helloshard-linux_2.34.0_x86_64.flatpak` from [Releases](https://github.com/SpiderX09/HelloShard/releases/latest), then run:
 
 ```sh
-flatpak install --user "$(xdg-user-dir DOWNLOAD)/helloshard-linux_2.33.1_x86_64.flatpak"
+flatpak install --user "$(xdg-user-dir DOWNLOAD)/helloshard-linux_2.34.0_x86_64.flatpak"
 ```
 
 The file is small, but HelloShard needs GNOME's shared runtime and graphics drivers, which other Flatpak apps use too. If you have none yet, the first installation downloads up to 1.2 GB, or 1.6 GB with an Nvidia graphics card, and takes a few gigabytes on your disk. They come from Flathub, the main Flatpak store; HelloShard itself is not on Flathub. Flatpak usually offers to add Flathub while installing. If it says the runtime cannot be found instead, add Flathub first: `flatpak remote-add --user --if-not-exists flathub https://dl.flathub.org/repo/flathub.flatpakrepo`.

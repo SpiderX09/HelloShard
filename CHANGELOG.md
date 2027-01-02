@@ -6,7 +6,7 @@ for its history. The Linux application has been rebranded from SNIper to
 HelloShard; saved preferences and proxy recovery files retain their old paths
 to keep existing installations working.
 
-## Unreleased
+## 2.34.0 — 2027-01-07
 
 ### Fixed
 

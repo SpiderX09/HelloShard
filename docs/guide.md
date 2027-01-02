@@ -385,13 +385,13 @@ When you change interface text in the code, run `python3 packaging/translations.
 ## Making a release
 
 1. Set the new version in `src/helloshard/__init__.py`, `packaging/debian/control`, the README's install steps, `CHANGELOG.md` and the releases in `packaging/io.github.SpiderX09.HelloShard.metainfo.xml`.
-2. Once the change is on `main` and its tests pass, push a tag: `git tag v2.33.1 && git push origin v2.33.1`.
+2. Once the change is on `main` and its tests pass, push a tag: `git tag v2.34.0 && git push origin v2.34.0`.
 3. When its tests have passed, open the run on GitHub's **Actions** page and choose **Review deployments → release → Approve and deploy**. Nothing is published before that. After **Reject**, or 30 days without an answer, nothing is published.
 
 GitHub tests the tag and builds the Flatpak. After the approval it builds the package, signs the apt repository, publishes the release and updates the apt repository. The repository lives in a release named `apt`, a prerelease that is never marked latest, because networks that block GitHub Pages usually still allow GitHub release downloads. A copy also goes to GitHub Pages for 2.2.0, which pointed there. The repository is signed with the key in the `APT_SIGNING_KEY` secret. Its public half is `packaging/apt/helloshard-archive-keyring.asc`, which the package installs. If the two do not match, the release stops before anything is published.
 
 The secret belongs to the environment `release` (**Settings → Environments**), not to the repository: there, only a run that was approved can read it. The environment needs a required reviewer and the tag rule `v*.*.*`. If the environment is missing, GitHub creates an empty one without rules. The release then stops because it has no key, unless the repository itself has a secret of that name, so keep none there.
 
-At the end, `packaging/verify-release.sh` checks what was published, the way users get it: the checksums, that the deb and the Flatpak contain the code of the tag, and that apt accepts the signature and gets the same deb from both places. If this last job fails, the release is already public, so look into it at once. To check a release yourself, run `bash packaging/verify-release.sh 2.33.1`.
+At the end, `packaging/verify-release.sh` checks what was published, the way users get it: the checksums, that the deb and the Flatpak contain the code of the tag, and that apt accepts the signature and gets the same deb from both places. If this last job fails, the release is already public, so look into it at once. To check a release yourself, run `bash packaging/verify-release.sh 2.34.0`.
 
 A lost signing key cannot simply be replaced: installed copies trust only the old one. A new key has to ship in a release signed with the old key first.
