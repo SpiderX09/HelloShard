@@ -93,6 +93,11 @@
     <control>touch</control>
   </supports>
   <releases>
+    <release version="2.34.0" date="2027-01-02">
+      <description>
+        <p>HelloShard now tells you when it pauses a proxy that you or your company had entered. Pages that need many new names at once start sooner. Copy diagnostics counts memory that Linux moved to swap.</p>
+      </description>
+    </release>
     <release version="2.33.1" date="2026-12-31">
       <description>
         <p>HelloShard holds on to less memory after a long session. A download that began over a hotspot no longer hangs when you plug in a cable or turn on a VPN: it ends at once, so the app can start it again.</p>
